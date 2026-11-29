@@ -12,7 +12,7 @@ from dataclasses import dataclass
 _NAMES = ("white", "yellow", "tan", "red", "blue", "dark_grey")
 # Neutrals win a tie so body text stays white or dark grey.
 _TEXT_TIE = ("dark_grey", "white", "blue", "red", "tan", "yellow")
-_BULLET = ("yellow", "blue", "red", "tan", "white", "dark_grey")
+_BULLET = ("red", "yellow", "blue", "tan", "white", "dark_grey")
 _RULE = ("blue", "yellow", "red", "tan", "white", "dark_grey")
 _EMPHASIS = ("red", "yellow", "blue", "tan", "white", "dark_grey")
 

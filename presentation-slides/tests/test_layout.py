@@ -90,7 +90,9 @@ def test_contrast_picks_the_readable_colour_and_outlines_only_when_weak():
     dark = choose_text_style([(18, 22, 32)] * 4)
     mid = choose_text_style([(128, 128, 128)] * 4)
     assert light.color == DEFAULT_PALETTE.dark_grey and light.contrast >= 7 and light.shadow == "none"
+    assert light.bullet == DEFAULT_PALETTE.red
     assert dark.color == DEFAULT_PALETTE.white and dark.contrast >= 7 and dark.shadow == "none"
+    assert dark.bullet == DEFAULT_PALETTE.red
     assert mid.color in DEFAULT_PALETTE.values()
     assert mid.contrast == contrast_ratio(mid.color, (128, 128, 128))
     assert mid.shadow == ("none" if mid.contrast >= 7 else "subtle" if mid.contrast >= 4.5 else "outline")
@@ -105,7 +107,7 @@ def test_contrast_picks_the_readable_colour_and_outlines_only_when_weak():
 
 def test_palette_override_changes_accents_and_emphasis_is_marked():
     spec = _deck([SlideSpec(title="Hello", points=["Words stay *clear*"])])
-    spec.palette = DEFAULT_PALETTE.override({"yellow": "00AA00"})
+    spec.palette = DEFAULT_PALETTE.override({"red": "00AA00"})
     image = Image.new("RGB", (spec.width, spec.height), (255, 255, 255))
     margin_x, margin_y = safe_margins(spec.width, spec.height)
     region = find_region(image, margin_x, margin_y)
@@ -117,6 +119,31 @@ def test_palette_override_changes_accents_and_emphasis_is_marked():
     assert "bullet" in kinds
     assert plan.rule is not None
     _assert_palette(plan, spec.palette.values())
+
+
+def test_long_words_stay_whole_and_close_body_lines_do_not_wrap():
+    word = "Announcements"
+    phrase = "Bring a plate to share"
+    slides = [
+        SlideSpec(title=f"Town {word}", points=[phrase]),
+        SlideSpec(title="Hi", points=["One"]),
+    ]
+    spec = _deck(slides, width=860, height=480)
+    theme = resolve_theme(spec.when)
+    images = [seasonal_background(spec.width, spec.height, theme, seed=index) for index in range(len(slides))]
+    margin_x, margin_y = safe_margins(spec.width, spec.height)
+    regions = [find_region(image, margin_x, margin_y) for image in images]
+    plans = layout_deck(spec, images, regions)
+
+    assert len({plan.title_px for plan in plans}) == 1
+    title_lines = [line.text for line in plans[0].lines if line.role == "title"]
+    assert any(word in line for line in title_lines)
+    for line in title_lines:
+        for token in line.split():
+            assert token in {word, "Town"}
+    body_lines = [line.text for line in plans[0].lines if line.role == "body"]
+    assert len(body_lines) == 1
+    assert phrase in body_lines[0]
 
 
 def _assert_palette(plan, allowed=None):

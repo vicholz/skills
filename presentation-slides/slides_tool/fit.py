@@ -74,7 +74,7 @@ def _title_size(spec: DeckSpec, boxes: list[Rect]) -> int:
             if not slide.has_title:
                 continue
             lines = _wrap(_plain(slide.title), font, box.w * _WRAP_RATIO)
-            if len(lines) > 4:
+            if lines is None or len(lines) > 4:
                 return False
             used = _stack_height(font, size, len(lines))
             limit = box.h if not slide.has_body else box.h * 0.42
@@ -82,7 +82,15 @@ def _title_size(spec: DeckSpec, boxes: list[Rect]) -> int:
                 return False
         return True
 
-    return _largest(floor, cap, ok)
+    size = _largest(floor, cap, ok)
+    if ok(size):
+        return size
+    # A long single word must still fit. Keep shrinking past the usual floor
+    # instead of breaking the word.
+    for smaller in range(floor - 1, 7, -1):
+        if ok(smaller):
+            return smaller
+    return size
 
 
 def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
@@ -102,17 +110,36 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
             used = 0
             if slide.has_title and title_font is not None:
                 title_lines = _wrap(_plain(slide.title), title_font, box.w * _WRAP_RATIO)
+                if title_lines is None:
+                    return False
                 used += _stack_height(title_font, title_px, len(title_lines))
                 used += int(title_px * 0.42)
             body_count = 0
             for text, bullet in slide.body_lines():
-                body_count += len(_wrap_item(text, body_font, box.w * _WRAP_RATIO, bullet))
+                wrapped = _wrap_item(text, body_font, box.w * _WRAP_RATIO, bullet)
+                if wrapped is None:
+                    return False
+                body_count += len(wrapped)
             used += _stack_height(body_font, size, body_count)
             if used > box.h:
                 return False
         return True
 
-    return _largest(floor, cap, ok)
+    biggest = _largest(floor, cap, ok)
+    # If a modestly smaller shared size keeps a body line in one piece, use it.
+    modest = max(floor, int(round(biggest * 0.85)))
+    best = biggest
+    best_wraps = _body_wraps(spec, boxes, biggest)
+    for size in range(biggest - 1, modest - 1, -1):
+        if not ok(size):
+            continue
+        wraps = _body_wraps(spec, boxes, size)
+        if wraps < best_wraps:
+            best = size
+            best_wraps = wraps
+            if wraps == 0:
+                break
+    return best
 
 
 def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[str, str], style: TextStyle, title_px: int, body_px: int) -> SlidePlan:
@@ -180,6 +207,8 @@ def _wrap_item(text: str, font: ImageFont.FreeTypeFont, max_width: float, bullet
     prefix_width = font.getlength(prefix) if prefix else 0
     usable = max_width if not prefix else max(max_width - prefix_width, max_width * 0.5)
     marked = _wrap_marked(text, font, usable)
+    if marked is None:
+        return None
     if not marked:
         return []
     composed: list[tuple[str, list[tuple[str, str]]]] = []
@@ -189,42 +218,39 @@ def _wrap_item(text: str, font: ImageFont.FreeTypeFont, max_width: float, bullet
     return composed
 
 
-def _wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str]:
+def _wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str] | None:
+    """Wrap on spaces only. Return None when a single word is wider than the column."""
     words = text.split()
     if not words:
         return []
+    if any(font.getlength(word) > max_width for word in words):
+        return None
     lines: list[str] = []
     current = ""
     for word in words:
-        pieces = _break_word(word, font, max_width)
-        for piece in pieces:
-            trial = piece if not current else current + " " + piece
-            if font.getlength(trial) <= max_width:
-                current = trial
-            else:
-                if current:
-                    lines.append(current)
-                current = piece
+        trial = word if not current else current + " " + word
+        if font.getlength(trial) <= max_width:
+            current = trial
+        else:
+            if current:
+                lines.append(current)
+            current = word
     if current:
         lines.append(current)
     return lines
 
 
-def _break_word(word: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str]:
-    if font.getlength(word) <= max_width:
-        return [word]
-    parts: list[str] = []
-    buffer = ""
-    for char in word:
-        trial = buffer + char
-        if buffer and font.getlength(trial) > max_width:
-            parts.append(buffer)
-            buffer = char
-        else:
-            buffer = trial
-    if buffer:
-        parts.append(buffer)
-    return parts
+def _body_wraps(spec: DeckSpec, boxes: list[Rect], size: int) -> int:
+    """How many extra body lines wrapping adds, across the deck."""
+    font = load_font("regular", size)
+    extra = 0
+    for slide, box in zip(spec.slides, boxes):
+        for text, bullet in slide.body_lines():
+            wrapped = _wrap_item(text, font, box.w * _WRAP_RATIO, bullet)
+            if not wrapped:
+                continue
+            extra += max(0, len(wrapped) - 1)
+    return extra
 
 
 def _title_rule(lines: list[InkLine], box: Rect, align: str, title_px: int) -> Rect | None:
@@ -278,9 +304,11 @@ def _strip_emphasis(text: str) -> tuple[str, list[bool]]:
     return "".join(plain), marks
 
 
-def _wrap_marked(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[tuple[str, list[bool]]]:
+def _wrap_marked(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[tuple[str, list[bool]]] | None:
     plain, marks = _strip_emphasis(text)
     lines = _wrap(plain, font, max_width)
+    if lines is None:
+        return None
     cursor = 0
     marked: list[tuple[str, list[bool]]] = []
     for line in lines:

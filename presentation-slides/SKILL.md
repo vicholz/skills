@@ -37,7 +37,8 @@ If they give neither an image nor a description, do not ask again. The tool pain
 - One title size and one body size are used for every slide. Each is the largest size that still fits the tightest slide.
 - The text block is placed in the calmest part of the background (a low-detail rectangle). Alignment follows that region: left, centre, or right, and top, middle, or bottom.
 - Text colour is the palette colour with the best contrast against that region. That is almost always white or dark grey. At a contrast ratio of 7 or more there is no shadow. Between 4.5 and 7 there is a subtle shadow. Below 4.5 there is an outline. The shadow or outline uses the other neutral from the palette.
-- Bullets, the short rule under the title, and words wrapped in `*asterisks*` use the other palette colours. They are not the text colour.
+- Words are never broken. Title size shrinks until the longest single word fits the text column. A body line stays on one line when a slightly smaller shared size would fit the whole phrase. Otherwise body text wraps only on spaces.
+- Bullets are red. The short rule under the title is blue. Words wrapped in `*asterisks*` are red as well. If one of those colours was already chosen for the text, the next palette colour is used instead.
 
 ## Backgrounds
 
@@ -74,7 +75,7 @@ Defined once, in `slides_tool/palette.py`, and used everywhere unless the deck o
 | blue | `42A0D9` |
 | dark grey | `4F4E4E` |
 
-The tool picks the text colour by contrast. Bullets default to yellow, the title rule to blue, and `*emphasised words*` to red, skipping whichever of those was chosen for the text. Seasonal art uses the same list: the edge band is dark grey, the centre is one flat palette colour (white, or tan for autumn, Thanksgiving, and Halloween), and the motifs are yellow, tan, red, blue, or white. Nothing is mixed into a seventh colour.
+The tool picks the text colour by contrast. Bullets are red, the title rule is blue, and `*emphasised words*` are red, skipping a colour when it was already chosen for the text. Seasonal art uses the same list: the edge band is dark grey, the centre is one flat palette colour (white, or tan for autumn, Thanksgiving, and Halloween), and the motifs are yellow, tan, red, blue, or white. Nothing is mixed into a seventh colour.
 
 Override any entry in the deck. Omitted names keep the default.
 
@@ -155,10 +156,10 @@ The `.show` file is UTF-8 JSON in the shape FreeShow exports and imports: a `[id
 
 - Each slide's words are text items. Lines are `items[].lines[].text[].value` with CSS `font-size` in pixels. The item's `style` is the box (`top`, `left`, `width`, `height`).
 - Each layout cue points at that slide and at a `background` media id.
-- `media` stores the background PNG: `path` is the absolute file path, `name` is the file name (`slide-01.png`), `type` is `image`, `videoType` is `background`, and `base64` is a `data:image/png;base64,…` copy of the file.
-- `settings.resolution` is the canvas. `settings.customFonts` points at the bundled Source Sans 3 files so FreeShow can use the same face when that path exists.
+- `media` stores each background PNG. `path` is relative to the `.show` file (`media/slide-01.png`), `name` is the file name, `type` is `image`, `videoType` is `background`, and `base64` is a `data:image/png;base64,…` copy of the same PNG.
+- `settings.resolution` is the canvas. `settings.customFonts` points at the bundled Source Sans 3 files on the machine that built the show.
 
-Import: in FreeShow choose Import, then FreeShow Song/Presentation File, and pick the `.show`. Keep the `media/` folder beside it. If a background is reported missing, add that `media/` folder in the Media drawer. FreeShow then finds the file by name. Slide text is in the text boxes either way.
+Import: in FreeShow choose Import, then FreeShow Song/Presentation File, and pick the `.show`. Keep the `media/` folder next to the show so the relative path still resolves after you copy the folder to another computer. The PNG is also inside `base64`, so the image travels with the file even when the path does not. If FreeShow reports the background missing, add that `media/` folder in the Media drawer. FreeShow then finds `slide-01.png` by name. Slide text is in the text boxes either way.
 
 This was checked against the published schema and the app's import code. It was not opened inside the FreeShow app itself.
 

@@ -72,8 +72,10 @@ def _assert_freeshow(path: Path, spec):
         media = show["media"][cue["background"]]
         assert media["type"] == "image"
         assert media["videoType"] == "background"
-        assert Path(media["path"]).is_file()
+        assert not Path(media["path"]).is_absolute()
+        assert (path.parent / media["path"]).is_file()
         assert media["name"] == Path(media["path"]).name
+        assert "/" in media["path"] or media["path"] == media["name"]
         blob = media["base64"].split(",", 1)[1]
         with Image.open(io.BytesIO(base64.b64decode(blob))) as image:
             assert image.size == (spec.width, spec.height)

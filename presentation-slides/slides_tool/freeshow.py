@@ -8,14 +8,15 @@ published format at https://freeshow.app/docs/format-show and ``src/types/Show.t
 
 * slide text lives in ``slides[id].items[].lines[].text[].value`` with CSS ``style``
 * each layout cue is ``layouts[id].slides[].id`` plus optional ``background`` media id
-* ``media[id].path`` is a file path or base64 data, ``media[id].name`` is the file name,
-  and ``media[id].base64`` carries the image data so the background travels with the file
+* ``media[id].path`` is the background path relative to the .show file (``media/slide-01.png``)
+* ``media[id].name`` is the file name, and ``media[id].base64`` is the PNG as a data URL
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import os
 import time
 import uuid
 from pathlib import Path
@@ -46,7 +47,7 @@ def write_show(
         encoded = base64.b64encode(media_path.read_bytes()).decode("ascii")
         media[media_id] = {
             "name": media_path.name,
-            "path": str(media_path.resolve()),
+            "path": _show_relative(media_path, destination),
             "type": "image",
             "videoType": "background",
             "base64": f"data:image/png;base64,{encoded}",
@@ -71,6 +72,16 @@ def write_show(
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps([show_id, show], indent=2, ensure_ascii=False), encoding="utf-8")
     return destination
+
+
+def _show_relative(media_path: Path, show_file: Path) -> str:
+    """Path of a background relative to the .show file, with forward slashes.
+
+    Copying the show and its media folder together keeps this path valid.
+    The image is also stored in media.base64 for machines that do not resolve it.
+    """
+    relative = Path(os.path.relpath(media_path.resolve(), show_file.parent.resolve()))
+    return relative.as_posix()
 
 
 def load_show(path: Path) -> tuple[str, dict]:
