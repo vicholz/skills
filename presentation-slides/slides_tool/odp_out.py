@@ -11,7 +11,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from .fit import text_blocks
-from .fonts import family_name
+from .fonts import TRACKING_EM, family_name, load_font, office_face, office_top_shift
 from .model import DeckSpec, SlidePlan, SlideSpec
 from .palette import to_hex
 
@@ -55,11 +55,13 @@ def _content(spec: DeckSpec, plans: list[SlidePlan], slides: list[SlideSpec], wi
             for line_index, line in enumerate(lines):
                 style = f"t{index}_{block_index}_{line_index}"
                 gap_px = 0 if line_index == 0 else max(0, line.y - lines[line_index - 1].bottom)
-                automatic.append(_text_style(style, line.font_px, plan, role == "title", gap_px, align_name))
+                ascent, descent = load_font(line.weight, line.font_px).getmetrics()
+                extra_px = 0 if line_index == len(lines) - 1 else max(0, line.height - ascent - descent)
+                automatic.append(_text_style(style, line.font_px, ascent + descent, extra_px, gap_px, align_name))
                 spans: list[str] = []
                 for run_index, (part, kind) in enumerate(line.runs or [(line.text, "text")]):
                     span = f"s{index}_{block_index}_{line_index}_{run_index}"
-                    automatic.append(_span_style(span, line.font_px, plan, role == "title" or kind == "emphasis", kind))
+                    automatic.append(_span_style(span, line.font_px, plan, line.weight, kind))
                     spans.append(f'<text:span text:style-name="{span}">{escape(part)}</text:span>')
                 paragraphs.append(f'<text:p text:style-name="{style}">{"".join(spans)}</text:p>')
             frame_style = f"tx{index}_{block_index}"
@@ -67,9 +69,10 @@ def _content(spec: DeckSpec, plans: list[SlidePlan], slides: list[SlideSpec], wi
                 f'<style:style style:name="{frame_style}" style:family="graphic"><style:graphic-properties '
                 'fo:padding="0cm" draw:textarea-vertical-align="top"/></style:style>'
             )
+            pad = office_top_shift(lines[0].weight, lines[0].font_px)
             frames.append(
-                f'<draw:frame draw:style-name="{frame_style}" svg:x="{_cm(rect.x)}" svg:y="{_cm(rect.y)}" '
-                f'svg:width="{_cm(rect.w)}" svg:height="{_cm(rect.h)}">'
+                f'<draw:frame draw:style-name="{frame_style}" svg:x="{_cm(rect.x)}" svg:y="{_cm(rect.y + pad)}" '
+                f'svg:width="{_cm(rect.w)}" svg:height="{_cm(max(1, rect.h - pad))}">'
                 f"<draw:text-box>{''.join(paragraphs)}</draw:text-box></draw:frame>"
             )
         if plan.rule is not None:
@@ -111,34 +114,33 @@ def _content(spec: DeckSpec, plans: list[SlidePlan], slides: list[SlideSpec], wi
     )
 
 
-def _text_style(name: str, font_px: int, plan: SlidePlan, bold: bool, gap_px: int, align_name: str) -> str:
-    family = escape(family_name())
+def _text_style(name: str, font_px: int, em_px: int, extra_px: int, gap_px: int, align_name: str) -> str:
     points = font_px * 72 / 96
-    weight = "bold" if bold else "normal"
+    em_pt = em_px * 72 / 96
+    extra_pt = extra_px * 72 / 96
     align = {"left": "start", "center": "center", "right": "end"}[align_name]
-    color = to_hex(plan.style.color)
     margin = _cm(gap_px)
-    shadow = ""
-    if plan.style.shadow != "none":
-        shadow = f' fo:text-shadow="{to_hex(plan.style.support)} 0.06cm 0.08cm"'
+    # A 2× line-height sinks the glyphs to the bottom of the box. The em is
+    # the line box; the rest of the 2× leading is the bottom margin.
     return (
         f'<style:style style:name="{name}" style:family="paragraph">'
-        f'<style:paragraph-properties fo:text-align="{align}" fo:margin-top="{margin}" fo:margin-bottom="0cm"/>'
-        f'<style:text-properties fo:font-family="{family}" fo:font-size="{points:.2f}pt" fo:font-weight="{weight}" '
-        f'fo:color="{color}"{shadow}/>'
-        "</style:style>"
+        f'<style:paragraph-properties fo:text-align="{align}" fo:margin-top="{margin}" '
+        f'fo:margin-bottom="{extra_pt:.2f}pt" fo:line-height="{em_pt:.2f}pt"/>'
+        f"</style:style>"
     )
 
 
-def _span_style(name: str, font_px: int, plan: SlidePlan, bold: bool, kind: str) -> str:
-    family = escape(family_name())
+def _span_style(name: str, font_px: int, plan: SlidePlan, weight: str, kind: str) -> str:
     points = font_px * 72 / 96
-    weight = "bold" if bold else "normal"
+    family_name_raw, bold = ("Caveat Brush", False) if kind == "emphasis" else office_face(weight)
+    family = escape(family_name_raw)
     color = {"bullet": plan.style.bullet, "emphasis": plan.style.emphasis}.get(kind, plan.style.color)
+    tracking = points * TRACKING_EM
+    weight_attr = ' fo:font-weight="bold"' if bold else ""
     return (
         f'<style:style style:name="{name}" style:family="text">'
         f'<style:text-properties fo:font-family="{family}" fo:font-size="{points:.2f}pt" '
-        f'fo:font-weight="{weight}" fo:color="{to_hex(color)}"/>'
+        f'fo:letter-spacing="{tracking:.3f}pt"{weight_attr} fo:color="{to_hex(color)}"/>'
         "</style:style>"
     )
 

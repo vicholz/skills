@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import re
 import zipfile
 from pathlib import Path
@@ -10,7 +11,7 @@ from PIL import Image, ImageChops
 from pptx import Presentation
 
 from slides_tool.build import build
-from slides_tool.freeshow import load_show, validate_show
+from slides_tool.freeshow import load_show, relink_show, validate_show
 from slides_tool.spec import load_deck
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,6 +40,7 @@ def test_example_deck_writes_every_format(tmp_path):
     _assert_freeshow(tmp_path / "out" / "seasonal-notes.show", spec)
     _assert_pptx(tmp_path / "out" / "seasonal-notes.pptx", spec)
     _assert_odp(tmp_path / "out" / "seasonal-notes.odp", spec)
+    _assert_project(tmp_path / "out" / "seasonal-notes.project")
     assert (tmp_path / "out" / "GOOGLE-SLIDES.txt").is_file()
     assert "Import" in (tmp_path / "out" / "GOOGLE-SLIDES.txt").read_text(encoding="utf-8")
 
@@ -72,10 +74,10 @@ def _assert_freeshow(path: Path, spec):
         media = show["media"][cue["background"]]
         assert media["type"] == "image"
         assert media["videoType"] == "background"
-        assert not Path(media["path"]).is_absolute()
-        assert (path.parent / media["path"]).is_file()
-        assert media["name"] == Path(media["path"]).name
-        assert "/" in media["path"] or media["path"] == media["name"]
+        assert str(media["path"]).startswith("data:image/png;base64,")
+        assert str(media["base64"]).startswith("data:image/png;base64,")
+        assert media["name"].endswith(".png")
+        assert "letter-spacing:0.025em" in path.read_text(encoding="utf-8")
         blob = media["base64"].split(",", 1)[1]
         with Image.open(io.BytesIO(base64.b64decode(blob))) as image:
             assert image.size == (spec.width, spec.height)
@@ -121,6 +123,14 @@ def _assert_pptx(path: Path, spec):
             assert _plain(point) in text
     notes = presentation.slides[1].notes_slide.notes_text_frame.text
     assert "empty centre" in notes
+    with zipfile.ZipFile(path) as package:
+        slides = [name for name in package.namelist() if name.startswith("ppt/slides/slide")]
+        xml = b"\n".join(package.read(name) for name in slides)
+    assert b"noAutofit" in xml
+    assert b"normAutofit" not in xml
+    assert b"Montserrat Light" in xml
+    assert b"Caveat Brush" in xml
+    assert b"spc=" in xml
 
 
 def _assert_odp(path: Path, spec):
@@ -143,6 +153,35 @@ def _assert_odp(path: Path, spec):
                 assert image.size == (spec.width, spec.height)
     document = load(path)
     assert document is not None
+
+
+def _assert_project(path: Path):
+    with zipfile.ZipFile(path) as package:
+        names = package.namelist()
+        assert "data.json" in names
+        payload = json.loads(package.read("data.json"))
+        files = payload["files"]
+        assert files
+        for name in files:
+            assert name in names
+        show = next(iter(payload["shows"].values()))
+        for entry in show["media"].values():
+            assert entry["path"] in files
+
+
+def test_relink_writes_absolute_paths(tmp_path):
+    spec = load_deck(EXAMPLE)
+    out = tmp_path / "out"
+    build(spec, out, {"freeshow"})
+    show = next(out.glob("*.show"))
+    root = tmp_path / "linked"
+    relink_show(show, root)
+    _show_id, data = load_show(show)
+    for entry in data["media"].values():
+        linked = Path(entry["path"])
+        assert linked.is_absolute()
+        assert linked.is_file()
+        assert linked.parent == root.resolve()
 
 
 def _plain(text: str) -> str:

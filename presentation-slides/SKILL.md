@@ -37,7 +37,8 @@ If they give neither an image nor a description, do not ask again. The tool pain
 - One title size and one body size are used for every slide. Each is the largest size that still fits the tightest slide.
 - The text block is placed in the calmest part of the background (a low-detail rectangle). Alignment follows that region: left, centre, or right, and top, middle, or bottom.
 - Text colour is the palette colour with the best contrast against that region. That is almost always white or dark grey. At a contrast ratio of 7 or more there is no shadow. Between 4.5 and 7 there is a subtle shadow. Below 4.5 there is an outline. The shadow or outline uses the other neutral from the palette.
-- Words are never broken. Title size shrinks until the longest single word fits the text column. A body line stays on one line when a slightly smaller shared size would fit the whole phrase. Otherwise body text wraps only on spaces.
+- Words are never broken. Title size shrinks until the longest single word fits the text column. A body line stays on one line when a slightly smaller shared size (down to about 85% of the largest size that fits) would hold the whole phrase. Longer lines wrap only on spaces.
+- Tracking is 25/1000 em on every glyph (`letter-spacing: 0.025em`). Line spacing is twice the font size (a 14 px font has a 28 px line box). Fitting uses both.
 - Bullets are red. The short rule under the title is blue. Words wrapped in `*asterisks*` are red as well. If one of those colours was already chosen for the text, the next palette colour is used instead.
 
 ## Backgrounds
@@ -75,7 +76,17 @@ Defined once, in `slides_tool/palette.py`, and used everywhere unless the deck o
 | blue | `42A0D9` |
 | dark grey | `4F4E4E` |
 
-The tool picks the text colour by contrast. Bullets are red, the title rule is blue, and `*emphasised words*` are red, skipping a colour when it was already chosen for the text. Seasonal art uses the same list: the edge band is dark grey, the centre is one flat palette colour (white, or tan for autumn, Thanksgiving, and Halloween), and the motifs are yellow, tan, red, blue, or white. Nothing is mixed into a seventh colour.
+The tool picks the text colour by contrast. Bullets are red, the title rule is blue, and `*emphasised words*` are red and set in the brush face, skipping a colour when it was already chosen for the text. Seasonal art uses the same list: the edge band is dark grey, the centre is one flat palette colour (white, or tan for autumn, Thanksgiving, and Halloween), and the motifs are yellow, tan, red, blue, or white. Nothing is mixed into a seventh colour.
+
+## Type
+
+Proxima Nova cannot be bundled (it is a commercial face). Montserrat (SIL OFL) is the stand-in: a geometric grotesque with Thin, Light, Regular, SemiBold, Bold, ExtraBold, and Black. Body text is Montserrat Light. Titles are Montserrat Bold unless the slide sets `title_style` to `semibold`, `light`, `regular`, `thin`, `extrabold`, `black`, or `brush`. ExtraBold and Black are rare. Thin, Light, and Regular are the quiet weights. SemiBold and Bold are the ones to prefer.
+
+Opulent is not available under an open licence. Caveat Brush (SIL OFL) is the accent: a brush script with a swift painted stroke. Use it for a slide title (`"title_style": "brush"`) or for `*key words*` inside a line. Do not set a whole deck in the brush face.
+
+Every glyph, including the brush, uses 25/1000 em tracking and line spacing of twice the font size, in the PNG, the PPTX (`spc` and exact line spacing), the ODP (`fo:letter-spacing` and `fo:line-height`), and the FreeShow CSS (`letter-spacing` and `line-height`).
+
+PowerPoint and LibreOffice only match the PNG when Montserrat and Caveat Brush are installed. The files are in `fonts/` with `OFL-Montserrat.txt` and `OFL-CaveatBrush.txt`. If they are missing, the applications substitute another face and the line breaks can shift. The PNG renderer always uses the bundled files.
 
 Override any entry in the deck. Omitted names keep the default.
 
@@ -112,7 +123,9 @@ python3 -m slides_tool examples/deck.json -o dist
 4. Read `dist/layout.json`. Check the checklist below against the PNGs.
 5. Give the user the output paths and the import notes for the formats they asked for.
 
-Useful flags: `--formats png,freeshow` (aliases `images`, `show`, `ppt`), `--date 2026-11-29`, `--hemisphere south`, `--width`, `--height`.
+Useful flags: `--formats png,freeshow` (aliases `images`, `show`, `ppt`), `--date 2026-11-29`, `--hemisphere south`, `--width`, `--height`, `--media-root /path/to/folder`.
+
+`title_style` on a slide may be `semibold`, `bold` (the default), `light`, `regular`, `thin`, `extrabold`, `black`, or `brush`. `*words*` inside a title or a point are drawn in Caveat Brush. `examples/christmas/deck.json` is a Christmas deck (date 2026-12-25) with one brush title.
 
 ## Deck file
 
@@ -144,6 +157,7 @@ Inside the output directory:
 - `slides/01.png`, `slides/02.png`, … full slides, one PNG each.
 - `media/slide-01.png`, … the background only, no words.
 - `<deck-title>.show` FreeShow show.
+- `<deck-title>.project` FreeShow project zip with the background files inside.
 - `<deck-title>.pptx` PowerPoint, also the file to import into Google Slides.
 - `<deck-title>.odp` LibreOffice / OpenOffice.
 - `layout.json` sizes, contrast, alignment, and the text box for each slide.
@@ -154,18 +168,28 @@ Inside the output directory:
 
 The `.show` file is UTF-8 JSON in the shape FreeShow exports and imports: a `[id, show]` pair. A bare show object also imports. This matches the format documented at <https://freeshow.app/docs/format-show> and the `Show` type in ChurchApps/FreeShow `src/types/Show.ts`.
 
-- Each slide's words are text items. Lines are `items[].lines[].text[].value` with CSS `font-size` in pixels. The item's `style` is the box (`top`, `left`, `width`, `height`).
-- Each layout cue points at that slide and at a `background` media id.
-- `media` stores each background PNG. `path` is relative to the `.show` file (`media/slide-01.png`), `name` is the file name, `type` is `image`, `videoType` is `background`, and `base64` is a `data:image/png;base64,…` copy of the same PNG.
-- `settings.resolution` is the canvas. `settings.customFonts` points at the bundled Source Sans 3 files on the machine that built the show.
+- Each slide's words are text items. Lines are `items[].lines[].text[].value` with CSS `font-size`, `line-height` (twice the size), and `letter-spacing: 0.025em`. The item's `style` is the box (`top`, `left`, `width`, `height`).
+- Each layout cue points at that slide and at a `background` media id. `showActions.ts` `activateActions` loads that id from `show.media` and calls `getMedia` on `media.path` (not on the `base64` field).
+- `media.path` is a `data:image/png;base64,…` URL. `media.ts` `isLocalFile` treats `data:` as not a file, and `getMedia` then returns that URL unchanged. `Image.svelte` passes it through `encodeFilePath` into the image `src`. `files.ts` `locateMediaFile` only searches the disk and the media folders, so an absolute path from another computer, or a relative path, does not load, and the separate `base64` field is never read.
+- `media.name` is still the file name (`slide-01.png`). The same PNG is also written under `media/` and stored again in `media.base64`.
+- The `.project` file is a zip in the shape `exportProject` (`src/frontend/components/export/project.ts`) writes and `extractZipDataAndMedia` (`src/electron/data/import.ts`) reads: `data.json` plus each PNG. Show paths inside it are the file names listed in `files`. On import, missing paths are extracted and rewritten to real paths.
+- `settings.customFonts` points at the bundled Montserrat and Caveat Brush files on the machine that built the show.
 
-Import: in FreeShow choose Import, then FreeShow Song/Presentation File, and pick the `.show`. Keep the `media/` folder next to the show so the relative path still resolves after you copy the folder to another computer. The PNG is also inside `base64`, so the image travels with the file even when the path does not. If FreeShow reports the background missing, add that `media/` folder in the Media drawer. FreeShow then finds `slide-01.png` by name. Slide text is in the text boxes either way.
+Import the `.show` directly. The background is in `path`, so it does not depend on where the file is copied. To import the bundled project instead, choose FreeShow Project and pick the `.project` zip.
 
-This was checked against the published schema and the app's import code. It was not opened inside the FreeShow app itself.
+If a particular FreeShow build will not display a data URL, relink the show to a real folder. That writes absolute paths, which `locateMediaFile` can open when the files are on this computer.
+
+```bash
+./scripts/relink.sh dist/seasonal-notes.show --media-root "$HOME/Documents/FreeShow/Media"
+```
+
+Windows: `scripts\relink.cmd` or `.\scripts\relink.ps1` with the same arguments. Or build with `--media-root` so the show is written with those absolute paths from the start.
+
+This was checked against the source above. It was not opened inside the FreeShow app itself.
 
 ## PowerPoint and Google Slides
 
-The PPTX is a normal 16:9 deck (13.333 in × 7.5 in, or the same ratio when the canvas is not 16:9). Each slide is one picture and editable text boxes in Source Sans 3. Lines are wrapped a little short of the box so a substituted font still fits.
+The PPTX is a normal 16:9 deck (13.333 in × 7.5 in, or the same ratio when the canvas is not 16:9). Each slide is one picture and editable text boxes. Autofit is off and insets are zero. Character spacing is 25/1000 em. Baselines are twice the font size apart: the line box itself is the font's em, and the rest of that leading is space after the paragraph. An exact line box of twice the font size drops the glyphs to the bottom of the box in LibreOffice and PowerPoint, so the text would sit on the title rule. Body text is the family `Montserrat Light`. A bold title is the family `Montserrat` with the bold bit set, because that file's family name is Montserrat and its style is Bold (`Montserrat Bold` is only the full name, and asking for it by that string substitutes a regular face). The other weights are the families `Montserrat Thin`, `Montserrat SemiBold`, `Montserrat ExtraBold`, and `Montserrat Black`. Emphasis is `Caveat Brush`. Those faces have to be installed for PowerPoint, LibreOffice, or Google Slides to match the PNG. Without them the app substitutes another face and the lines move. The files are in `fonts/`.
 
 Google Slides: File, Import slides, Upload, and choose the PPTX. Or upload it to Drive and open it with Google Slides.
 
@@ -185,7 +209,7 @@ The `.odp` is a normal OpenDocument zip (uncompressed `mimetype` first, then `co
 
 ## Font
 
-Source Sans 3 (SIL Open Font License) is in `fonts/`, with `fonts/OFL.txt`. The tool uses it on macOS, Windows, and Linux. If those files are missing it falls back to Arial, Liberation Sans, or DejaVu Sans.
+Montserrat and Caveat Brush (both SIL OFL) are in `fonts/`, with `OFL-Montserrat.txt` and `OFL-CaveatBrush.txt`. The PNG renderer uses those files on macOS, Windows, and Linux. PowerPoint and LibreOffice use the installed faces with the same names.
 
 ## Checklist
 

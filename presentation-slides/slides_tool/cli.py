@@ -6,11 +6,31 @@ import argparse
 import sys
 from datetime import date
 
+from pathlib import Path
+
 from .build import build, parse_formats
+from .freeshow import relink_show
 from .spec import DeckError, load_deck
 
 
+def _relink(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="slides relink", description="Point a FreeShow show at background files on this computer.")
+    parser.add_argument("show", help="Path to a .show file")
+    parser.add_argument("--media-root", required=True, help="Folder that should hold the background PNGs")
+    args = parser.parse_args(argv)
+    try:
+        path = relink_show(Path(args.show), Path(args.media_root))
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Relinked {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "relink":
+        return _relink(argv[1:])
     parser = argparse.ArgumentParser(
         prog="slides",
         description="Build PNG slides, a FreeShow show, a PowerPoint file, and an ODP from a JSON, YAML, or Markdown deck.",
@@ -26,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hemisphere", choices=("north", "south"), help="Override the seasonal hemisphere")
     parser.add_argument("--width", type=int, help="Override canvas width in pixels")
     parser.add_argument("--height", type=int, help="Override canvas height in pixels")
+    parser.add_argument(
+        "--media-root",
+        help="Write absolute FreeShow media paths inside this directory (files are copied there). Default paths are data URLs so import does not depend on the build machine.",
+    )
     args = parser.parse_args(argv)
     try:
         spec = load_deck(args.deck)
@@ -37,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
             spec.width = args.width
         if args.height:
             spec.height = args.height
-        result = build(spec, args.output, parse_formats(args.formats))
+        result = build(spec, args.output, parse_formats(args.formats), media_root=args.media_root)
     except (DeckError, FileNotFoundError, ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1

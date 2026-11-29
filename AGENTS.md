@@ -40,7 +40,7 @@ Prefer telling the agent to run a script over pasting a long procedure it might 
 - Python 3 is the default language. Pin dependencies in `requirements.txt` inside the skill.
 - The same command must run on macOS, Windows, and Linux. Use `pathlib`, UTF-8, and no shell-specific paths inside Python.
 - Ship wrappers next to the tool: `scripts/<name>.sh` for macOS and Linux, and `scripts/<name>.ps1` plus `scripts/<name>.cmd` for Windows. The wrappers create a virtualenv in the skill folder and install `requirements.txt` when it is missing.
-- If the script needs a font, bundle an open-license font and its license file. Source Sans 3 (OFL) is already in `presentation-slides/fonts/` if a sans-serif is enough.
+- If the script needs a font, bundle an open-license font and its license file. Montserrat and Caveat Brush (both OFL) are in `presentation-slides/fonts/` if a grotesque or a brush script is enough.
 - Do not commit `.venv/`, `__pycache__/`, or build output. The root `.gitignore` covers those. Do commit a small example and, when the skill renders something visual, a preview a person can open on GitHub.
 
 ## Tests
@@ -51,7 +51,7 @@ Prefer telling the agent to run a script over pasting a long procedure it might 
 
 ## License
 
-The repo is MIT (`LICENSE`). Leave it that way. Third-party files keep their own license beside them, the way `presentation-slides/fonts/OFL.txt` sits next to Source Sans 3. Do not relicense those files.
+The repo is MIT (`LICENSE`). Leave it that way. Third-party files keep their own license beside them, the way `presentation-slides/fonts/OFL-Montserrat.txt` sits next to Montserrat. Do not relicense those files.
 
 ## Do not
 

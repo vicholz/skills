@@ -95,6 +95,7 @@ def _slide_from_mapping(item: object, index: int) -> SlideSpec:
         background=_optional_str(item.get("background") or item.get("background_image")),
         background_prompt=_optional_str(item.get("background_prompt")),
         group=_optional_str(item.get("group")),
+        title_style=str(item.get("title_style") or item.get("title_font") or "bold"),
     )
 
 

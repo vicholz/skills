@@ -17,6 +17,7 @@ class SlideSpec:
     background: str | None = None
     background_prompt: str | None = None
     group: str | None = None
+    title_style: str = "bold"
 
     def body_lines(self) -> list[tuple[str, bool]]:
         """Return (text, is_bullet) in reading order."""
@@ -86,6 +87,7 @@ class InkLine:
     height: int
     role: str
     font_px: int
+    weight: str = "light"
     # (text, kind) where kind is "text", "bullet", or "emphasis".
     runs: list[tuple[str, str]] = field(default_factory=list)
 

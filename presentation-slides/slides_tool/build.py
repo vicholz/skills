@@ -11,7 +11,7 @@ from PIL import Image
 
 from .background import load_cover, seasonal_background
 from .fit import layout_deck
-from .freeshow import write_show
+from .freeshow import write_project, write_show
 from .model import DeckSpec, SlidePlan
 from .odp_out import write_odp
 from .pptx_out import write_pptx
@@ -50,7 +50,7 @@ def parse_formats(value: str | None) -> set[str]:
     return chosen
 
 
-def build(spec: DeckSpec, output: str | Path, formats: set[str] | None = None) -> BuildResult:
+def build(spec: DeckSpec, output: str | Path, formats: set[str] | None = None, media_root: str | Path | None = None) -> BuildResult:
     chosen = formats or set(FORMATS)
     out = Path(output)
     out.mkdir(parents=True, exist_ok=True)
@@ -92,7 +92,9 @@ def build(spec: DeckSpec, output: str | Path, formats: set[str] | None = None) -
             files[f"png:{index + 1}"] = path
     stem = _stem(spec.title)
     if "freeshow" in chosen:
-        files["freeshow"] = write_show(spec, plans, media_files, out / f"{stem}.show")
+        show_path = out / f"{stem}.show"
+        files["freeshow"] = write_show(spec, plans, media_files, show_path, media_root=Path(media_root) if media_root else None)
+        files["project"] = write_project(show_path, media_files, out / f"{stem}.project")
     if "pptx" in chosen:
         files["pptx"] = write_pptx(spec, plans, spec.slides, media_files, out / f"{stem}.pptx")
         files["google"] = _write_google_notes(out / "GOOGLE-SLIDES.txt", spec.title)

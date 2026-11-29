@@ -4,10 +4,8 @@ from __future__ import annotations
 
 from PIL import Image, ImageDraw
 
-from .fonts import load_font
+from .fonts import TRACKING_EM, load_font
 from .model import SlidePlan
-
-_WEIGHT = {"title": "bold", "body": "regular"}
 
 
 def render_slide(background: Image.Image, plan: SlidePlan) -> Image.Image:
@@ -23,16 +21,28 @@ def render_text_layer(plan: SlidePlan, size: tuple[int, int]) -> Image.Image:
         rule = plan.rule
         draw.rectangle([rule.x, rule.y, rule.right, rule.bottom], fill=(*plan.style.rule, 255))
     for line in plan.lines:
-        font = load_font(_WEIGHT[line.role], line.font_px)
-        ascent, _descent = font.getmetrics()
+        role_font = load_font(line.weight, line.font_px)
+        ascent, descent = role_font.getmetrics()
+        pad = max(0, (line.height - (ascent + descent)) // 2)
+        baseline = line.y + pad + ascent
         cursor = float(line.x)
-        baseline = line.y + ascent
-        for text, kind in line.runs or [(line.text, "text")]:
+        runs = line.runs or [(line.text, "text")]
+        pieces = [(ch, kind, font) for text, kind in runs for ch in text for font in (_run_font(line, kind),)]
+        gap = line.font_px * TRACKING_EM
+        for index, (char, kind, font) in enumerate(pieces):
             fill = (*_run_color(plan, kind), 255)
-            _draw_support(draw, (cursor, baseline), text, font, plan)
-            draw.text((cursor, baseline), text, font=font, fill=fill, anchor="ls")
-            cursor += font.getlength(text)
+            _draw_support(draw, (cursor, baseline), char, font, plan)
+            draw.text((cursor, baseline), char, font=font, fill=fill, anchor="ls")
+            cursor += float(font.getlength(char))
+            if index < len(pieces) - 1:
+                cursor += gap
     return layer
+
+
+def _run_font(line, kind: str):
+    if kind == "emphasis":
+        return load_font("brush", line.font_px)
+    return load_font(line.weight, line.font_px)
 
 
 def _run_color(plan: SlidePlan, kind: str) -> tuple[int, int, int]:

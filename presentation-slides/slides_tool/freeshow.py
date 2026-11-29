@@ -8,21 +8,21 @@ published format at https://freeshow.app/docs/format-show and ``src/types/Show.t
 
 * slide text lives in ``slides[id].items[].lines[].text[].value`` with CSS ``style``
 * each layout cue is ``layouts[id].slides[].id`` plus optional ``background`` media id
-* ``media[id].path`` is the background path relative to the .show file (``media/slide-01.png``)
-* ``media[id].name`` is the file name, and ``media[id].base64`` is the PNG as a data URL
+* ``media[id].path`` is a ``data:`` URL of the PNG, which is what playback loads
+* ``media[id].name`` is the file name, and ``media[id].base64`` repeats that URL
 """
 
 from __future__ import annotations
 
 import base64
 import json
-import os
 import time
 import uuid
+import zipfile
 from pathlib import Path
 
 from .fit import text_blocks
-from .fonts import family_name, font_file
+from .fonts import css_weight, family_name, font_file, letter_spacing_css, line_height_px
 from .model import DeckSpec, SlidePlan, SlideSpec
 from .palette import to_hex
 
@@ -32,6 +32,7 @@ def write_show(
     plans: list[SlidePlan],
     media_files: list[Path],
     destination: Path,
+    media_root: Path | None = None,
 ) -> Path:
     show_id = uuid.uuid4().hex
     layout_id = _uid()
@@ -45,12 +46,25 @@ def write_show(
         slides[slide_id] = _slide(spec, slide, plan, media_path)
         layout_slides.append({"id": slide_id, "background": media_id})
         encoded = base64.b64encode(media_path.read_bytes()).decode("ascii")
+        data_url = f"data:image/png;base64,{encoded}"
+        # Playback reads media.path, not the base64 field (showActions.ts
+        # activateActions -> getMedia). A data URL is not a local file
+        # (media.ts isLocalFile), so getMedia returns it unchanged and
+        # Image.svelte sets it as the img src via encodeFilePath.
+        stored_path = data_url
+        if media_root is not None:
+            root = Path(media_root)
+            root.mkdir(parents=True, exist_ok=True)
+            target = root / media_path.name
+            if target.resolve() != media_path.resolve():
+                target.write_bytes(media_path.read_bytes())
+            stored_path = str(target.resolve())
         media[media_id] = {
             "name": media_path.name,
-            "path": _show_relative(media_path, destination),
+            "path": stored_path,
             "type": "image",
             "videoType": "background",
-            "base64": f"data:image/png;base64,{encoded}",
+            "base64": data_url,
         }
     show = {
         "name": spec.title,
@@ -59,8 +73,11 @@ def write_show(
             "activeLayout": layout_id,
             "template": None,
             "customFonts": [
-                {"type": "local", "name": family_name(), "path": str(font_file("regular"))},
-                {"type": "local", "name": family_name(), "path": str(font_file("bold"))},
+                # FontFace is registered under this name (fonts.ts loadLocalFont).
+                # Every Montserrat file shares the family "Montserrat"; its own
+                # weight selects Light or Bold. The path is this machine's copy.
+                {"type": "local", "name": family_name(weight), "path": str(font_file(weight))}
+                for weight in ("light", "regular", "semibold", "bold", "brush")
             ],
         },
         "timestamps": {"created": now, "modified": now, "used": None},
@@ -74,14 +91,54 @@ def write_show(
     return destination
 
 
-def _show_relative(media_path: Path, show_file: Path) -> str:
-    """Path of a background relative to the .show file, with forward slashes.
+def write_project(show_file: Path, media_files: list[Path], destination: Path) -> Path:
+    """FreeShow .project zip. Import rewrites missing paths in `files`.
 
-    Copying the show and its media folder together keeps this path valid.
-    The image is also stored in media.base64 for machines that do not resolve it.
+    See exportProject in src/frontend/components/export/project.ts and
+    extractZipDataAndMedia in src/electron/data/import.ts. The zip holds
+    data.json plus each background under its file name. Show media paths
+    are those file names, which the importer replaces with extracted paths.
     """
-    relative = Path(os.path.relpath(media_path.resolve(), show_file.parent.resolve()))
-    return relative.as_posix()
+    show_id, show = load_show(show_file)
+    names: list[str] = []
+    for entry, media_path in zip(show.get("media", {}).values(), media_files):
+        entry["path"] = media_path.name
+        names.append(media_path.name)
+    payload = {
+        "project": {
+            "name": show.get("name") or "Presentation",
+            "created": (show.get("timestamps") or {}).get("created") or 0,
+            "modified": (show.get("timestamps") or {}).get("modified") or 0,
+            "parent": "/",
+            "shows": [{"id": show_id, "type": "show"}],
+        },
+        "shows": {show_id: show},
+        "files": names,
+    }
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED) as package:
+        package.writestr("data.json", json.dumps(payload))
+        for media_path in media_files:
+            package.write(media_path, media_path.name)
+    return destination
+
+
+def relink_show(show_file: Path, media_root: Path) -> Path:
+    """Point media.path at files in media_root, extracting base64 when needed."""
+    show_id, show = load_show(show_file)
+    root = Path(media_root)
+    root.mkdir(parents=True, exist_ok=True)
+    for entry in (show.get("media") or {}).values():
+        name = entry.get("name") or "background.png"
+        target = root / name
+        blob = entry.get("base64") or entry.get("path") or ""
+        if not target.is_file() and isinstance(blob, str) and blob.startswith("data:"):
+            target.write_bytes(base64.b64decode(blob.split(",", 1)[1]))
+        if target.is_file():
+            entry["path"] = str(target.resolve())
+    text = json.dumps([show_id, show] if show_id else show, indent=2, ensure_ascii=False)
+    show_file.write_text(text, encoding="utf-8")
+    return show_file
 
 
 def load_show(path: Path) -> tuple[str, dict]:
@@ -179,7 +236,6 @@ def _slide(spec: DeckSpec, slide: SlideSpec, plan: SlidePlan, _media_path: Path)
 
 def _items(plan: SlidePlan) -> list[dict]:
     items = []
-    weights = {"title": "700", "body": "400"}
     for role, rect, align in text_blocks(plan):
         lines = plan.lines_for(role)
         items.append(
@@ -188,7 +244,7 @@ def _items(plan: SlidePlan) -> list[dict]:
                 "style": f"top:{rect.y}px;left:{rect.x}px;width:{rect.w}px;height:{rect.h}px;padding:0px;",
                 "align": "align-items:flex-start;",
                 "lines": [
-                    {"align": _HORIZONTAL[align], "text": _line_runs(line, weights[role], plan)}
+                    {"align": _HORIZONTAL[align], "text": _line_runs(line, plan)}
                     for line in lines
                 ],
             }
@@ -209,20 +265,25 @@ def _items(plan: SlidePlan) -> list[dict]:
     return items
 
 
-def _line_runs(line, weight: str, plan: SlidePlan) -> list[dict]:
+def _line_runs(line, plan: SlidePlan) -> list[dict]:
     return [
-        {"value": part, "style": _text_css(line.font_px, weight, plan, kind)}
+        {"value": part, "style": _text_css(line.font_px, line.weight, plan, kind)}
         for part, kind in (line.runs or [(line.text, "text")])
     ]
 
 
 def _text_css(size: int, weight: str, plan: SlidePlan, kind: str) -> str:
     color = {"bullet": plan.style.bullet, "emphasis": plan.style.emphasis}.get(kind, plan.style.color)
+    family = "Caveat Brush" if kind == "emphasis" else family_name(weight)
+    # Emphasis is Caveat Brush at its own weight. The line's weight would
+    # ask for Montserrat Light (300) and the brush face would not match.
+    weight_css = "400" if kind == "emphasis" else css_weight(weight)
     parts = [
         f"font-size:{size}px",
-        f"line-height:{size}px",
-        f"font-family:'{family_name()}'",
-        f"font-weight:{weight}",
+        f"line-height:{line_height_px(size)}px",
+        f"letter-spacing:{letter_spacing_css()}",
+        f"font-family:'{family}'",
+        f"font-weight:{weight_css}",
         f"color:{to_hex(color)}",
     ]
     shade = to_hex(plan.style.support)

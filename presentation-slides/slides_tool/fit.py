@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PIL import ImageFont
 
-from .fonts import load_font
+from .fonts import body_weight, line_box, load_font, title_weight, tracked_width
 from .model import DeckSpec, InkLine, Rect, SlidePlan, SlideSpec, TextStyle
 from .region import choose_text_style, safe_margins, sample_colors
 
@@ -69,10 +69,10 @@ def _title_size(spec: DeckSpec, boxes: list[Rect]) -> int:
     floor = 22
 
     def ok(size: int) -> bool:
-        font = load_font("bold", size)
         for slide, box in zip(spec.slides, boxes):
             if not slide.has_title:
                 continue
+            font = load_font(title_weight(slide.title_style), size)
             lines = _wrap(_plain(slide.title), font, box.w * _WRAP_RATIO)
             if lines is None or len(lines) > 4:
                 return False
@@ -102,13 +102,13 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
     cap = max(cap, floor)
 
     def ok(size: int) -> bool:
-        body_font = load_font("regular", size)
-        title_font = load_font("bold", title_px) if title_px else None
+        body_font = load_font(body_weight(), size)
         for slide, box in zip(spec.slides, boxes):
             if not slide.has_body:
                 continue
             used = 0
-            if slide.has_title and title_font is not None:
+            if slide.has_title and title_px:
+                title_font = load_font(title_weight(slide.title_style), title_px)
                 title_lines = _wrap(_plain(slide.title), title_font, box.w * _WRAP_RATIO)
                 if title_lines is None:
                     return False
@@ -126,6 +126,11 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
         return True
 
     biggest = _largest(floor, cap, ok)
+    if not ok(biggest):
+        for smaller in range(floor - 1, 7, -1):
+            if ok(smaller):
+                biggest = smaller
+                break
     # If a modestly smaller shared size keeps a body line in one piece, use it.
     modest = max(floor, int(round(biggest * 0.85)))
     best = biggest
@@ -146,17 +151,17 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
     horizontal, vertical = align
     rows: list[tuple[str, str, int, ImageFont.FreeTypeFont, list[tuple[str, str]]]] = []
     if slide.has_title and title_px:
-        font = load_font("bold", title_px)
+        font = load_font(title_weight(slide.title_style), title_px)
         for line, runs in _wrap_item(slide.title, font, box.w * _WRAP_RATIO, bullet=False):
             rows.append((line, "title", title_px, font, runs))
     if slide.has_body and body_px:
-        font = load_font("regular", body_px)
+        font = load_font(body_weight(), body_px)
         for text, bullet in slide.body_lines():
             for line, runs in _wrap_item(text, font, box.w * _WRAP_RATIO, bullet):
                 rows.append((line, "body", body_px, font, runs))
 
     gap = int(title_px * 0.42) if any(role == "title" for _, role, _, _, _ in rows) and any(role == "body" for _, role, _, _, _ in rows) else 0
-    heights = [_em_height(font) for _text, _role, _size, font, _runs in rows]
+    heights = [line_box(size) for _text, _role, size, _font, _runs in rows]
     spacers = _spacers(rows, title_px, body_px, gap)
     total = sum(heights) + sum(spacers)
     if vertical == "top":
@@ -166,7 +171,7 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
     else:
         y = box.y + (box.h - total) // 2
 
-    body_advances = [font.getlength(text) for text, role, _size, font, _runs in rows if role == "body"]
+    body_advances = [tracked_width(font, text) for text, role, _size, font, _runs in rows if role == "body"]
     # A centred calm region still gets a centred title. Bullets share one left edge
     # inside a column that is itself centred, so the markers line up.
     body_column_x = None
@@ -174,7 +179,7 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
         body_column_x = int(box.x + (box.w - max(body_advances)) / 2)
     lines: list[InkLine] = []
     for line_index, ((text, role, size, font, runs), height) in enumerate(zip(rows, heights)):
-        advance = font.getlength(text)
+        advance = tracked_width(font, text)
         if role == "body" and body_column_x is not None:
             x = body_column_x
         elif horizontal == "left":
@@ -183,7 +188,20 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
             x = int(box.right - advance)
         else:
             x = int(box.x + (box.w - advance) / 2)
-        lines.append(InkLine(text=text, x=x, y=int(y), width=math_ceil(advance), height=height, role=role, font_px=size, runs=runs))
+        weight = title_weight(slide.title_style) if role == "title" else body_weight()
+        lines.append(
+            InkLine(
+                text=text,
+                x=x,
+                y=int(y),
+                width=math_ceil(advance),
+                height=height,
+                role=role,
+                font_px=size,
+                weight=weight,
+                runs=runs,
+            )
+        )
         y += height
         if line_index < len(spacers):
             y += spacers[line_index]
@@ -204,7 +222,7 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
 
 def _wrap_item(text: str, font: ImageFont.FreeTypeFont, max_width: float, bullet: bool) -> list[tuple[str, list[tuple[str, str]]]]:
     prefix = "•  " if bullet else ""
-    prefix_width = font.getlength(prefix) if prefix else 0
+    prefix_width = tracked_width(font, prefix) if prefix else 0
     usable = max_width if not prefix else max(max_width - prefix_width, max_width * 0.5)
     marked = _wrap_marked(text, font, usable)
     if marked is None:
@@ -223,13 +241,13 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str
     words = text.split()
     if not words:
         return []
-    if any(font.getlength(word) > max_width for word in words):
+    if any(tracked_width(font, word) > max_width for word in words):
         return None
     lines: list[str] = []
     current = ""
     for word in words:
         trial = word if not current else current + " " + word
-        if font.getlength(trial) <= max_width:
+        if tracked_width(font, trial) <= max_width:
             current = trial
         else:
             if current:
@@ -242,7 +260,7 @@ def _wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str
 
 def _body_wraps(spec: DeckSpec, boxes: list[Rect], size: int) -> int:
     """How many extra body lines wrapping adds, across the deck."""
-    font = load_font("regular", size)
+    font = load_font(body_weight(), size)
     extra = 0
     for slide, box in zip(spec.slides, boxes):
         for text, bullet in slide.body_lines():
@@ -346,8 +364,7 @@ def _spacers(rows, title_px: int, body_px: int, gap: int) -> list[int]:
         if role != nxt:
             spacers.append(gap)
         else:
-            size = title_px if role == "title" else body_px
-            spacers.append(max(1, int(size * 0.12)))
+            spacers.append(0)
     return spacers
 
 
@@ -356,12 +373,10 @@ def _em_height(font: ImageFont.FreeTypeFont) -> int:
     return ascent + descent
 
 
-def _stack_height(font: ImageFont.FreeTypeFont, size: int, count: int) -> int:
+def _stack_height(_font: ImageFont.FreeTypeFont, size: int, count: int) -> int:
     if count <= 0:
         return 0
-    line = _em_height(font)
-    leading = max(1, int(size * 0.12))
-    return count * line + (count - 1) * leading
+    return count * line_box(size)
 
 
 def _largest(floor: int, cap: int, ok) -> int:

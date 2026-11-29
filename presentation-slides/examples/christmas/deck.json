@@ -1,0 +1,33 @@
+{
+  "title": "Christmas Notes",
+  "author": "presentation-slides",
+  "date": "2026-12-25",
+  "width": 1920,
+  "height": 1080,
+  "slides": [
+    {
+      "title": "Christmas Notes",
+      "points": [
+        "A flat white centre",
+        "Red, yellow, and blue only at the edges",
+        "Every word stays whole"
+      ]
+    },
+    {
+      "title": "Quiet light",
+      "title_style": "brush",
+      "points": [
+        "One idea, said plainly",
+        "A *bright* word in the brush face"
+      ],
+      "notes": "The title is the brush accent. The body stays Montserrat Light."
+    },
+    {
+      "title": "Announcements",
+      "points": [
+        "Bring a plate to share",
+        "Leave the centre empty for the words"
+      ]
+    }
+  ]
+}
