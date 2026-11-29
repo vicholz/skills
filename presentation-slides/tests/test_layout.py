@@ -1,0 +1,95 @@
+from datetime import date
+
+from PIL import Image, ImageDraw
+
+from slides_tool.background import seasonal_background
+from slides_tool.fit import layout_deck
+from slides_tool.model import DeckSpec, SlideSpec
+from slides_tool.region import choose_text_style, contrast_ratio, find_region, safe_margins, sample_colors
+from slides_tool.render import render_text_layer
+from slides_tool.season import resolve_theme
+
+
+def _deck(slides, width=1280, height=720):
+    return DeckSpec(title="Layout", slides=slides, width=width, height=height, when=date(2026, 11, 29))
+
+
+def test_text_fits_the_safe_area_and_sizes_match_across_slides():
+    slides = [
+        SlideSpec(title="Short", points=["One line"]),
+        SlideSpec(
+            title="A much longer title that has to wrap onto more than one line in the calm part of the slide",
+            points=[
+                "This body is long enough that the shared body size has to come down so every line still fits.",
+                "Second point with a few extra words so the wrap is real.",
+                "Third point keeps the block tall.",
+                "Fourth point adds another row.",
+                "Fifth point is here so a max-size body cannot possibly fit.",
+                "Sixth point continues the list.",
+                "Seventh point is still part of the same deck.",
+                "Eighth point should force the body size below the cap.",
+            ],
+        ),
+        SlideSpec(title="End", paragraphs=["A single closing sentence."]),
+    ]
+    spec = _deck(slides)
+    theme = resolve_theme(spec.when)
+    images = [seasonal_background(spec.width, spec.height, theme, seed=index) for index in range(len(slides))]
+    margin_x, margin_y = safe_margins(spec.width, spec.height)
+    regions = [find_region(image, margin_x, margin_y) for image in images]
+    plans = layout_deck(spec, images, regions)
+
+    assert len({plan.title_px for plan in plans}) == 1
+    assert len({plan.body_px for plan in plans}) == 1
+    assert plans[0].title_px > plans[0].body_px > 0
+    # The long slide is what constrains the body; the short slide uses that same size.
+    assert plans[1].body_px < int(spec.height * 0.055)
+
+    for plan in plans:
+        layer = render_text_layer(plan, (spec.width, spec.height))
+        bbox = layer.getbbox()
+        assert bbox is not None
+        assert bbox[0] >= margin_x
+        assert bbox[1] >= margin_y
+        assert bbox[2] <= spec.width - margin_x
+        assert bbox[3] <= spec.height - margin_y
+        for line in plan.lines:
+            assert line.x >= plan.box.x
+            assert line.y >= plan.box.y
+            assert line.x + line.width <= plan.box.right + 1
+            assert line.bottom <= plan.box.bottom + 1
+
+
+def test_text_sits_in_the_calm_region_and_aligns_to_it():
+    width, height = 1280, 720
+    image = Image.new("RGB", (width, height), (20, 20, 24))
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([0, 0, int(width * 0.58), height], fill=(236, 232, 220))
+    for x in range(int(width * 0.62), width, 7):
+        for y in range(0, height, 5):
+            draw.point((x, y), fill=((x * 3) % 255, (y * 5) % 255, 80))
+    margin_x, margin_y = safe_margins(width, height)
+    region = find_region(image, margin_x, margin_y)
+    assert region.right <= int(width * 0.62)
+    spec = _deck([SlideSpec(title="Quiet side", points=["Words stay on the flat colour"])], width, height)
+    plan = layout_deck(spec, [image], [region])[0]
+    assert plan.align == "left"
+    assert plan.style.color[0] < 80
+    assert plan.style.contrast >= 4.5
+    centre = (
+        plan.region.x + plan.region.w // 2,
+        plan.region.y + plan.region.h // 2,
+    )
+    assert image.getpixel(centre) == (236, 232, 220)
+
+
+def test_contrast_picks_the_readable_colour_and_outlines_only_when_weak():
+    light = choose_text_style([(250, 248, 242)] * 4)
+    dark = choose_text_style([(18, 22, 32)] * 4)
+    mid = choose_text_style([(128, 128, 128)] * 4)
+    assert light.color[0] < 80 and light.contrast >= 7 and light.shadow == "none"
+    assert dark.color[0] > 200 and dark.contrast >= 7 and dark.shadow == "none"
+    assert mid.shadow == "outline"
+    assert mid.contrast == max(contrast_ratio(mid.color, (128, 128, 128)), 0)
+    samples = sample_colors(Image.new("RGB", (400, 300), (250, 248, 242)), find_region(Image.new("RGB", (400, 300), (250, 248, 242)), 24, 20))
+    assert choose_text_style(samples).shadow == "none"

@@ -1,0 +1,133 @@
+import base64
+import io
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree
+
+from odf.opendocument import load
+from PIL import Image, ImageChops
+from pptx import Presentation
+
+from slides_tool.build import build
+from slides_tool.freeshow import load_show, validate_show
+from slides_tool.spec import load_deck
+
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLE = ROOT / "examples" / "deck.json"
+PREVIEW = ROOT / "examples" / "preview"
+
+
+def test_example_deck_writes_every_format(tmp_path):
+    spec = load_deck(EXAMPLE)
+    result = build(spec, tmp_path / "out")
+    assert result.theme == "thanksgiving"
+    assert result.when.isoformat() == "2026-11-29"
+    assert len({plan.title_px for plan in result.plans}) == 1
+    assert len({plan.body_px for plan in result.plans}) == 1
+
+    pngs = sorted((tmp_path / "out" / "slides").glob("*.png"))
+    assert len(pngs) == 3
+    for png in pngs:
+        with Image.open(png) as image:
+            assert image.size == (1920, 1080)
+
+    _assert_freeshow(tmp_path / "out" / "seasonal-notes.show", spec)
+    _assert_pptx(tmp_path / "out" / "seasonal-notes.pptx", spec)
+    _assert_odp(tmp_path / "out" / "seasonal-notes.odp", spec)
+    assert (tmp_path / "out" / "GOOGLE-SLIDES.txt").is_file()
+    assert "Import" in (tmp_path / "out" / "GOOGLE-SLIDES.txt").read_text(encoding="utf-8")
+
+
+def test_committed_previews_match_a_fresh_render(tmp_path):
+    spec = load_deck(EXAMPLE)
+    result = build(spec, tmp_path / "out", {"png"})
+    for index in range(1, 4):
+        fresh = Image.open(result.files[f"png:{index}"])
+        committed = Image.open(PREVIEW / f"{index:02d}.png")
+        assert fresh.size == committed.size
+        assert ImageChops.difference(fresh, committed).getbbox() is None
+    background = Image.open(tmp_path / "out" / "media" / "slide-01.png")
+    committed_background = Image.open(PREVIEW / "background.png")
+    assert ImageChops.difference(background, committed_background).getbbox() is None
+
+
+def _assert_freeshow(path: Path, spec):
+    show_id, show = load_show(path)
+    assert show_id
+    assert validate_show(show) == []
+    assert show["name"] == spec.title
+    assert show["settings"]["activeLayout"] in show["layouts"]
+    layout = show["layouts"][show["settings"]["activeLayout"]]
+    assert len(layout["slides"]) == len(spec.slides)
+    title_sizes: set[int] = set()
+    body_sizes: set[int] = set()
+    for cue, slide_spec in zip(layout["slides"], spec.slides):
+        slide = show["slides"][cue["id"]]
+        assert slide["settings"]["resolution"] == {"width": spec.width, "height": spec.height}
+        media = show["media"][cue["background"]]
+        assert media["type"] == "image"
+        assert media["videoType"] == "background"
+        assert Path(media["path"]).is_file()
+        assert media["name"] == Path(media["path"]).name
+        blob = media["base64"].split(",", 1)[1]
+        with Image.open(io.BytesIO(base64.b64decode(blob))) as image:
+            assert image.size == (spec.width, spec.height)
+        values = [
+            chunk["value"]
+            for item in slide["items"]
+            for line in item["lines"]
+            for chunk in line["text"]
+        ]
+        joined = " ".join("\n".join(values).split())
+        assert slide_spec.title in joined
+        for point in slide_spec.points:
+            assert point in joined
+        for item in slide["items"]:
+            for line in item["lines"]:
+                style = line["text"][0]["style"]
+                size = int(style.split("font-size:")[1].split("px")[0])
+                if "font-weight:700" in style:
+                    title_sizes.add(size)
+                else:
+                    body_sizes.add(size)
+    assert len(title_sizes) == 1
+    assert len(body_sizes) == 1
+
+
+def _assert_pptx(path: Path, spec):
+    presentation = Presentation(path)
+    assert len(presentation.slides) == len(spec.slides)
+    assert abs(presentation.slide_width / presentation.slide_height - spec.width / spec.height) < 0.01
+    for ppt_slide, slide_spec in zip(presentation.slides, spec.slides):
+        pictures = [shape for shape in ppt_slide.shapes if shape.shape_type is not None and shape.width == presentation.slide_width]
+        assert pictures
+        text = " ".join(
+            "\n".join(shape.text_frame.text for shape in ppt_slide.shapes if shape.has_text_frame).split()
+        )
+        assert slide_spec.title in text
+        for point in slide_spec.points:
+            assert point in text
+    notes = presentation.slides[1].notes_slide.notes_text_frame.text
+    assert "empty centre" in notes
+
+
+def _assert_odp(path: Path, spec):
+    with zipfile.ZipFile(path) as package:
+        names = package.namelist()
+        assert names[0] == "mimetype"
+        assert package.read("mimetype") == b"application/vnd.oasis.opendocument.presentation"
+        root = ElementTree.fromstring(package.read("content.xml"))
+        pages = [element for element in root.iter() if element.tag.endswith("}page")]
+        assert len(pages) == len(spec.slides)
+        text = " ".join(piece.strip() for piece in root.itertext() if piece.strip())
+        for slide in spec.slides:
+            assert slide.title in text
+            for point in slide.points:
+                assert point in text
+        for index in range(len(spec.slides)):
+            picture = f"Pictures/slide-{index + 1:02d}.png"
+            assert picture in names
+            with Image.open(io.BytesIO(package.read(picture))) as image:
+                assert image.size == (spec.width, spec.height)
+    document = load(path)
+    assert document is not None
