@@ -9,6 +9,7 @@ from pathlib import Path
 import yaml
 
 from .model import DeckSpec, SlideSpec
+from .palette import DEFAULT_PALETTE
 
 _SLIDE_KEYS = ("notes", "background", "background_prompt", "group")
 
@@ -66,6 +67,7 @@ def _deck_from_mapping(raw: dict, source: Path) -> DeckSpec:
         background_prompt=_optional_str(raw.get("background_prompt")),
         author=str(raw.get("author") or "").strip(),
         source=str(source),
+        palette=_palette(raw.get("palette")),
     )
 
 
@@ -154,6 +156,17 @@ def _as_str_list(value: object) -> list[str]:
     if isinstance(value, list):
         return [str(item).strip() for item in value if str(item).strip()]
     raise DeckError("Points and paragraphs must be a string or a list of strings.")
+
+
+def _palette(value: object):
+    if value is None:
+        return DEFAULT_PALETTE
+    if not isinstance(value, dict):
+        raise DeckError("palette must be a mapping of colour names to hex values.")
+    try:
+        return DEFAULT_PALETTE.override(value)
+    except ValueError as exc:
+        raise DeckError(str(exc)) from exc
 
 
 def _optional_str(value: object) -> str | None:

@@ -36,7 +36,8 @@ If they give neither an image nor a description, do not ask again. The tool pain
 - Type is as large as it can be without overflowing, being clipped, or crowding the edges. Safe margins are 6% of the canvas (at least 64×48 px).
 - One title size and one body size are used for every slide. Each is the largest size that still fits the tightest slide.
 - The text block is placed in the calmest part of the background (a low-detail rectangle). Alignment follows that region: left, centre, or right, and top, middle, or bottom.
-- Text colour is near-black or near-white, whichever has the higher contrast against that region. At a contrast ratio of 7 or more there is no shadow. Between 4.5 and 7 there is a subtle shadow. Below 4.5 there is an outline.
+- Text colour is the palette colour with the best contrast against that region. That is almost always white or dark grey. At a contrast ratio of 7 or more there is no shadow. Between 4.5 and 7 there is a subtle shadow. Below 4.5 there is an outline. The shadow or outline uses the other neutral from the palette.
+- Bullets, the short rule under the title, and words wrapped in `*asterisks*` use the other palette colours. They are not the text colour.
 
 ## Backgrounds
 
@@ -53,12 +54,33 @@ If an image generator is not available, still run the tool. It writes `PROMPTS.t
 Fill the subject in. Keep the rest word for word so the centre stays empty.
 
 ```
-Create a 1920x1080 pixel 16:9 presentation background. Subject: <what the user described, or "a <season> theme">. Paint one large perfectly flat single-colour field across the centre, about 70 percent of the width and height, with no texture, no gradient, no vignette, and no objects. Keep every illustration, pattern, and decoration in the outer edges and corners only. Do not include any words, letters, numbers, logos, or watermarks. The centre must stay empty so slide text can sit on one colour.
+Create a 1920x1080 pixel 16:9 presentation background. Subject: <what the user described, or "a <season> theme">. Paint one large perfectly flat single-colour field across the centre, about 70 percent of the width and height, with no texture, no gradient, no vignette, and no objects. Keep every illustration, pattern, and decoration in the outer edges and corners only. Do not include any words, letters, numbers, logos, or watermarks. The centre must stay empty so slide text can sit on one colour. Use only these colours: white #FFFFFF, yellow #FDE430, tan #CEB893, red #F3483E, blue #42A0D9, and dark grey #4F4E4E. The flat centre is one of those colours, with nothing else mixed into it.
 ```
 
 Change `1920x1080` when the canvas is not the default. The same text is what the tool writes into `PROMPTS.txt`.
 
 Themes, if you set `theme` instead of guessing: `winter`, `spring`, `summer`, `autumn`, `christmas`, `new_year`, `valentine`, `st_patrick`, `easter`, `halloween`, `thanksgiving`. Holidays win over the season when the date is close. `hemisphere: south` flips the seasons and leaves the holidays on the calendar date.
+
+## Palette
+
+Defined once, in `slides_tool/palette.py`, and used everywhere unless the deck overrides it. Do not invent other colours for type, bullets, rules, emphasis, or the drawn seasonal decorations.
+
+| Name | Hex |
+| --- | --- |
+| white | `FFFFFF` |
+| yellow | `FDE430` |
+| tan | `CEB893` |
+| red | `F3483E` |
+| blue | `42A0D9` |
+| dark grey | `4F4E4E` |
+
+The tool picks the text colour by contrast. Bullets default to yellow, the title rule to blue, and `*emphasised words*` to red, skipping whichever of those was chosen for the text. Seasonal art uses the same list: the edge band is dark grey, the centre is one flat palette colour (white, or tan for autumn, Thanksgiving, and Halloween), and the motifs are yellow, tan, red, blue, or white. Nothing is mixed into a seventh colour.
+
+Override any entry in the deck. Omitted names keep the default.
+
+```json
+"palette": { "yellow": "E6C200", "blue": "1D6FA5" }
+```
 
 ## Workflow
 
@@ -103,7 +125,7 @@ Useful flags: `--formats png,freeshow` (aliases `images`, `show`, `ppt`), `--dat
   "slides": [
     {
       "title": "Seasonal Notes",
-      "points": ["No background was supplied", "The edges carry the season"],
+      "points": ["No background was supplied", "The middle stays *clear*"],
       "notes": "Optional speaker note"
     }
   ]

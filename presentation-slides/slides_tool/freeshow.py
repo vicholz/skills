@@ -23,6 +23,7 @@ from pathlib import Path
 from .fit import text_blocks
 from .fonts import family_name, font_file
 from .model import DeckSpec, SlidePlan, SlideSpec
+from .palette import to_hex
 
 
 def write_show(
@@ -152,10 +153,10 @@ def validate_show(show: dict) -> list[str]:
 
 
 def _slide(spec: DeckSpec, slide: SlideSpec, plan: SlidePlan, _media_path: Path) -> dict:
-    color = _hex(plan.style.region_color)
+    color = to_hex(plan.style.region_color)
     return {
         "group": slide.group or slide.title or f"Slide {plan.index + 1}",
-        "color": _hex(plan.style.color),
+        "color": to_hex(plan.style.bullet),
         "settings": {
             "color": color,
             "resolution": {"width": spec.width, "height": spec.height},
@@ -170,43 +171,56 @@ def _items(plan: SlidePlan) -> list[dict]:
     weights = {"title": "700", "body": "400"}
     for role, rect, align in text_blocks(plan):
         lines = plan.lines_for(role)
-        css = _text_css(lines[0].font_px, weights[role], plan)
         items.append(
             {
                 "type": "text",
                 "style": f"top:{rect.y}px;left:{rect.x}px;width:{rect.w}px;height:{rect.h}px;padding:0px;",
                 "align": "align-items:flex-start;",
                 "lines": [
-                    {
-                        "align": _HORIZONTAL[align],
-                        "text": [{"value": line.text, "style": css}],
-                    }
+                    {"align": _HORIZONTAL[align], "text": _line_runs(line, weights[role], plan)}
                     for line in lines
                 ],
+            }
+        )
+    if plan.rule is not None:
+        rule = plan.rule
+        items.append(
+            {
+                "type": "text",
+                "style": (
+                    f"top:{rule.y}px;left:{rule.x}px;width:{rule.w}px;height:{rule.h}px;"
+                    f"background-color:{to_hex(plan.style.rule)};"
+                ),
+                "align": "align-items:flex-start;",
+                "lines": [{"align": "text-align:left;", "text": [{"value": "", "style": "font-size:2px;"}]}],
             }
         )
     return items
 
 
-def _text_css(size: int, weight: str, plan: SlidePlan) -> str:
+def _line_runs(line, weight: str, plan: SlidePlan) -> list[dict]:
+    return [
+        {"value": part, "style": _text_css(line.font_px, weight, plan, kind)}
+        for part, kind in (line.runs or [(line.text, "text")])
+    ]
+
+
+def _text_css(size: int, weight: str, plan: SlidePlan, kind: str) -> str:
+    color = {"bullet": plan.style.bullet, "emphasis": plan.style.emphasis}.get(kind, plan.style.color)
     parts = [
         f"font-size:{size}px",
         f"line-height:{size}px",
         f"font-family:'{family_name()}'",
         f"font-weight:{weight}",
-        f"color:{_hex(plan.style.color)}",
+        f"color:{to_hex(color)}",
     ]
+    shade = to_hex(plan.style.support)
     if plan.style.shadow == "subtle":
-        shade = "0,0,0" if plan.style.color[0] > 160 else "255,255,255"
-        parts.append(f"text-shadow:0px 3px 8px rgba({shade},0.45)")
+        red, green, blue = plan.style.support
+        parts.append(f"text-shadow:0px 3px 8px rgba({red},{green},{blue},0.45)")
     elif plan.style.shadow == "outline":
-        shade = "#000000" if plan.style.color[0] > 160 else "#ffffff"
         parts.append(f"-webkit-text-stroke:2px {shade}")
     return ";".join(parts) + ";"
-
-
-def _hex(color: tuple[int, int, int]) -> str:
-    return "#{:02x}{:02x}{:02x}".format(*color)
 
 
 def _uid() -> str:

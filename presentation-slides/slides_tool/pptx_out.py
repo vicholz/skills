@@ -11,6 +11,7 @@ from pathlib import Path
 from lxml import etree
 from pptx import Presentation
 from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
 from pptx.util import Emu, Pt
@@ -72,19 +73,40 @@ def _add_text(page, spec: DeckSpec, plan: SlidePlan, slide_height_in: float) -> 
                 if gap_px > 0:
                     paragraph.space_before = Pt(_points(gap_px, spec.height, slide_height_in))
             paragraph.line_spacing = 1.0
-            run = paragraph.add_run()
-            run.text = line.text
-            run.font.name = family_name()
-            run.font.size = Pt(_points(line.font_px, spec.height, slide_height_in))
-            run.font.bold = role == "title"
-            run.font.color.rgb = RGBColor(*plan.style.color)
-            _apply_shadow(run, plan)
+            for part, kind in line.runs or [(line.text, "text")]:
+                run = paragraph.add_run()
+                run.text = part
+                run.font.name = family_name()
+                run.font.size = Pt(_points(line.font_px, spec.height, slide_height_in))
+                run.font.bold = role == "title" or kind == "emphasis"
+                run.font.color.rgb = RGBColor(*_kind_color(plan, kind))
+                _apply_shadow(run, plan)
+    if plan.rule is not None:
+        rule = plan.rule
+        shape = page.shapes.add_shape(
+            MSO_SHAPE.RECTANGLE,
+            Emu(_emu(rule.x, spec.width, _SLIDE_WIDTH_IN)),
+            Emu(_emu(rule.y, spec.height, slide_height_in)),
+            Emu(_emu(rule.w, spec.width, _SLIDE_WIDTH_IN)),
+            Emu(_emu(rule.h, spec.height, slide_height_in)),
+        )
+        shape.fill.solid()
+        shape.fill.fore_color.rgb = RGBColor(*plan.style.rule)
+        shape.line.fill.background()
+
+
+def _kind_color(plan: SlidePlan, kind: str):
+    if kind == "bullet":
+        return plan.style.bullet
+    if kind == "emphasis":
+        return plan.style.emphasis
+    return plan.style.color
 
 
 def _apply_shadow(run, plan: SlidePlan) -> None:
     if plan.style.shadow == "none":
         return
-    shade = "000000" if plan.style.color[0] > 160 else "FFFFFF"
+    shade = "{:02X}{:02X}{:02X}".format(*plan.style.support)
     alpha = "55000" if plan.style.shadow == "outline" else "35000"
     effect = etree.SubElement(run._r.get_or_add_rPr(), qn("a:effectLst"))
     shadow = etree.SubElement(

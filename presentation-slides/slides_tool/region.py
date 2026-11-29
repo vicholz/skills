@@ -7,12 +7,11 @@ import math
 from PIL import Image
 
 from .model import Rect, TextStyle
+from .palette import DEFAULT_PALETTE, Palette, accents_for, text_rank
 
 # WCAG contrast. Strong text needs no help; marginal text gets a shadow; weaker text gets an outline.
 STRONG_CONTRAST = 7.0
 MIN_CONTRAST = 4.5
-_DARK = (26, 26, 26)
-_LIGHT = (248, 248, 248)
 
 
 def safe_margins(width: int, height: int) -> tuple[int, int]:
@@ -90,23 +89,37 @@ def sample_colors(image: Image.Image, region: Rect) -> list[tuple[int, int, int]
     return samples
 
 
-def choose_text_style(samples: list[tuple[int, int, int]]) -> TextStyle:
+def choose_text_style(samples: list[tuple[int, int, int]], palette: Palette | None = None) -> TextStyle:
+    """Pick the palette colour with the strongest contrast on this region.
+
+    White and dark grey win ties, so body text stays one of those two unless
+    another palette colour is genuinely easier to read.
+    """
+    book = palette or DEFAULT_PALETTE
     if not samples:
         samples = [(255, 255, 255)]
     mean = tuple(round(sum(sample[channel] for sample in samples) / len(samples)) for channel in range(3))
-    dark_ratio = _worst_contrast(_DARK, samples)
-    light_ratio = _worst_contrast(_LIGHT, samples)
-    if light_ratio > dark_ratio:
-        color, ratio = _LIGHT, light_ratio
-    else:
-        color, ratio = _DARK, dark_ratio
+    ranked = []
+    for name, color in book.as_dict().items():
+        ranked.append((_worst_contrast(color, samples), -text_rank(name), name, color))
+    ratio, _tie, _name, color = max(ranked)
     if ratio >= STRONG_CONTRAST:
         shadow = "none"
     elif ratio >= MIN_CONTRAST:
         shadow = "subtle"
     else:
         shadow = "outline"
-    return TextStyle(color=color, contrast=ratio, shadow=shadow, region_color=mean)
+    bullet, rule, emphasis, support = accents_for(book, color)
+    return TextStyle(
+        color=color,
+        contrast=ratio,
+        shadow=shadow,
+        region_color=mean,
+        bullet=bullet,
+        rule=rule,
+        emphasis=emphasis,
+        support=support,
+    )
 
 
 def contrast_ratio(first: tuple[int, int, int], second: tuple[int, int, int]) -> float:

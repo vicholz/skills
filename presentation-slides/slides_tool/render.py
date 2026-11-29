@@ -19,27 +19,39 @@ def render_slide(background: Image.Image, plan: SlidePlan) -> Image.Image:
 def render_text_layer(plan: SlidePlan, size: tuple[int, int]) -> Image.Image:
     layer = Image.new("RGBA", size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    fill = (*plan.style.color, 255)
+    if plan.rule is not None:
+        rule = plan.rule
+        draw.rectangle([rule.x, rule.y, rule.right, rule.bottom], fill=(*plan.style.rule, 255))
     for line in plan.lines:
         font = load_font(_WEIGHT[line.role], line.font_px)
         ascent, _descent = font.getmetrics()
-        origin = (line.x, line.y + ascent)
-        _draw_support(draw, origin, line.text, font, plan)
-        draw.text(origin, line.text, font=font, fill=fill, anchor="ls")
+        cursor = float(line.x)
+        baseline = line.y + ascent
+        for text, kind in line.runs or [(line.text, "text")]:
+            fill = (*_run_color(plan, kind), 255)
+            _draw_support(draw, (cursor, baseline), text, font, plan)
+            draw.text((cursor, baseline), text, font=font, fill=fill, anchor="ls")
+            cursor += font.getlength(text)
     return layer
 
 
-def _draw_support(draw: ImageDraw.ImageDraw, origin: tuple[int, int], text: str, font, plan: SlidePlan) -> None:
+def _run_color(plan: SlidePlan, kind: str) -> tuple[int, int, int]:
+    if kind == "bullet":
+        return plan.style.bullet
+    if kind == "emphasis":
+        return plan.style.emphasis
+    return plan.style.color
+
+
+def _draw_support(draw: ImageDraw.ImageDraw, origin: tuple[float, int], text: str, font, plan: SlidePlan) -> None:
     shadow = plan.style.shadow
     if shadow == "none":
         return
-    light_text = plan.style.color[0] > 160
+    support = (*plan.style.support, 150 if shadow == "subtle" else 220)
     if shadow == "subtle":
-        tint = (0, 0, 0, 110) if light_text else (255, 255, 255, 100)
-        draw.text((origin[0] + 2, origin[1] + 3), text, font=font, fill=tint, anchor="ls")
+        draw.text((origin[0] + 2, origin[1] + 3), text, font=font, fill=support, anchor="ls")
         return
-    outline = (255, 255, 255, 220) if not light_text else (0, 0, 0, 220)
     for dx in (-2, -1, 0, 1, 2):
         for dy in (-2, -1, 0, 1, 2):
             if dx or dy:
-                draw.text((origin[0] + dx, origin[1] + dy), text, font=font, fill=outline, anchor="ls")
+                draw.text((origin[0] + dx, origin[1] + dy), text, font=font, fill=support, anchor="ls")

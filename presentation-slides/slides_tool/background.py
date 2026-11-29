@@ -12,6 +12,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from .palette import DEFAULT_PALETTE, Palette
 from .season import Theme
 
 
@@ -28,12 +29,16 @@ def load_cover(path: str, width: int, height: int) -> Image.Image:
     return resized.crop((left, top, left + width, top + height))
 
 
-def seasonal_background(width: int, height: int, theme: Theme, seed: int) -> Image.Image:
+def seasonal_background(width: int, height: int, theme: Theme, seed: int, palette: Palette | None = None) -> Image.Image:
+    book = palette or DEFAULT_PALETTE
     rng = random.Random(seed)
-    image = Image.new("RGB", (width, height), theme.edge)
+    edge = book.rgb(theme.edge)
+    center = book.rgb(theme.center)
+    colors = [book.rgb(name) for name in theme.decorations]
+    image = Image.new("RGB", (width, height), edge)
     draw = ImageDraw.Draw(image)
-    _draw_motifs(draw, width, height, theme, rng)
-    _stamp_center(image, theme.center)
+    _draw_motifs(draw, width, height, theme.motif, colors, edge, book.red, book.yellow, rng)
+    _stamp_center(image, center)
     return image
 
 
@@ -48,21 +53,21 @@ def _stamp_center(image: Image.Image, color: tuple[int, int, int]) -> None:
         radius=radius,
         fill=255,
     )
+    # Drop the antialiased fringe so the centre is one colour and every pixel stays in the palette.
+    mask = mask.point(lambda value: 255 if value >= 128 else 0)
     solid = Image.new("RGB", (width, height), color)
     image.paste(solid, mask=mask)
 
 
-def _draw_motifs(draw: ImageDraw.ImageDraw, width: int, height: int, theme: Theme, rng: random.Random) -> None:
+def _draw_motifs(draw: ImageDraw.ImageDraw, width: int, height: int, motif: str, colors: list[tuple[int, int, int]], edge, berry, core, rng: random.Random) -> None:
     band = int(min(width, height) * 0.18)
     count = max(36, (width * height) // 28000)
-    colors = [theme.accent, theme.accent2, _mix(theme.accent, theme.edge, 0.35), _mix(theme.accent2, (255, 255, 255), 0.25)]
     for _ in range(count):
         x, y = _edge_point(rng, width, height, band)
         size = rng.randint(max(10, band // 6), max(12, int(band * 0.72)))
-        color = rng.choice(colors)
-        _motif(draw, theme.motif, x, y, size, color, theme.edge, rng)
+        _motif(draw, motif, x, y, size, rng.choice(colors), edge, berry, core, rng)
     for cx, cy in ((band // 2, band // 2), (width - band // 2, band // 2), (band // 2, height - band // 2), (width - band // 2, height - band // 2)):
-        _motif(draw, theme.motif, cx, cy, int(band * 0.85), theme.accent, theme.edge, rng)
+        _motif(draw, motif, cx, cy, int(band * 0.85), colors[0], edge, berry, core, rng)
 
 
 def _edge_point(rng: random.Random, width: int, height: int, band: int) -> tuple[int, int]:
@@ -76,7 +81,7 @@ def _edge_point(rng: random.Random, width: int, height: int, band: int) -> tuple
     return rng.randint(0, width), rng.randint(height - band, height)
 
 
-def _motif(draw, motif: str, x: int, y: int, size: int, color, hole, rng: random.Random) -> None:
+def _motif(draw, motif: str, x: int, y: int, size: int, color, hole, berry, core, rng: random.Random) -> None:
     if motif == "snow":
         _snowflake(draw, x, y, size, color)
     elif motif == "sun":
@@ -92,9 +97,9 @@ def _motif(draw, motif: str, x: int, y: int, size: int, color, hole, rng: random
     elif motif == "harvest":
         _harvest(draw, x, y, size, color, rng)
     elif motif == "holly":
-        _holly(draw, x, y, size, color, rng)
+        _holly(draw, x, y, size, color, berry, rng)
     else:
-        _blossom(draw, x, y, size, color, rng)
+        _blossom(draw, x, y, size, color, core, rng)
 
 
 def _snowflake(draw, x: int, y: int, size: int, color) -> None:
@@ -157,14 +162,14 @@ def _harvest(draw, x: int, y: int, size: int, color, rng: random.Random) -> None
         draw.ellipse([cx - grain, cy - grain // 2, cx + grain, cy + grain // 2], fill=color)
 
 
-def _holly(draw, x: int, y: int, size: int, color, rng: random.Random) -> None:
+def _holly(draw, x: int, y: int, size: int, color, berry, rng: random.Random) -> None:
     _leaf(draw, x - size // 3, y, size, color, rng)
     _leaf(draw, x + size // 3, y, size, color, rng)
-    berry = max(4, size // 5)
-    draw.ellipse([x - berry, y - berry, x + berry, y + berry], fill=(176, 42, 48))
+    radius = max(4, size // 5)
+    draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=berry)
 
 
-def _blossom(draw, x: int, y: int, size: int, color, rng: random.Random) -> None:
+def _blossom(draw, x: int, y: int, size: int, color, core, rng: random.Random) -> None:
     petals = 5
     radius = max(4, size // 3)
     for step in range(petals):
@@ -172,8 +177,8 @@ def _blossom(draw, x: int, y: int, size: int, color, rng: random.Random) -> None
         cx = x + math.cos(angle) * radius
         cy = y + math.sin(angle) * radius
         draw.ellipse([cx - radius, cy - radius, cx + radius, cy + radius], fill=color)
-    core = max(3, radius // 2)
-    draw.ellipse([x - core, y - core, x + core, y + core], fill=_mix(color, (255, 248, 220), 0.45))
+    dot = max(3, radius // 2)
+    draw.ellipse([x - dot, y - dot, x + dot, y + dot], fill=core)
 
 
 def _leaf(draw, x: int, y: int, size: int, color, rng: random.Random) -> None:
@@ -185,6 +190,3 @@ def _leaf(draw, x: int, y: int, size: int, color, rng: random.Random) -> None:
         points.append((x + math.cos(theta) * arm, y + math.sin(theta) * arm))
     draw.polygon(points, fill=color)
 
-
-def _mix(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tuple[int, int, int]:
-    return tuple(round(a[i] * (1 - t) + b[i] * t) for i in range(3))

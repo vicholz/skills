@@ -13,6 +13,7 @@ from xml.sax.saxutils import escape
 from .fit import text_blocks
 from .fonts import family_name
 from .model import DeckSpec, SlidePlan, SlideSpec
+from .palette import to_hex
 
 _MIME = "application/vnd.oasis.opendocument.presentation"
 
@@ -55,7 +56,12 @@ def _content(spec: DeckSpec, plans: list[SlidePlan], slides: list[SlideSpec], wi
                 style = f"t{index}_{block_index}_{line_index}"
                 gap_px = 0 if line_index == 0 else max(0, line.y - lines[line_index - 1].bottom)
                 automatic.append(_text_style(style, line.font_px, plan, role == "title", gap_px, align_name))
-                paragraphs.append(f'<text:p text:style-name="{style}">{escape(line.text)}</text:p>')
+                spans: list[str] = []
+                for run_index, (part, kind) in enumerate(line.runs or [(line.text, "text")]):
+                    span = f"s{index}_{block_index}_{line_index}_{run_index}"
+                    automatic.append(_span_style(span, line.font_px, plan, role == "title" or kind == "emphasis", kind))
+                    spans.append(f'<text:span text:style-name="{span}">{escape(part)}</text:span>')
+                paragraphs.append(f'<text:p text:style-name="{style}">{"".join(spans)}</text:p>')
             frame_style = f"tx{index}_{block_index}"
             automatic.append(
                 f'<style:style style:name="{frame_style}" style:family="graphic"><style:graphic-properties '
@@ -65,6 +71,17 @@ def _content(spec: DeckSpec, plans: list[SlidePlan], slides: list[SlideSpec], wi
                 f'<draw:frame draw:style-name="{frame_style}" svg:x="{_cm(rect.x)}" svg:y="{_cm(rect.y)}" '
                 f'svg:width="{_cm(rect.w)}" svg:height="{_cm(rect.h)}">'
                 f"<draw:text-box>{''.join(paragraphs)}</draw:text-box></draw:frame>"
+            )
+        if plan.rule is not None:
+            rule = plan.rule
+            rule_style = f"rule{index}"
+            automatic.append(
+                f'<style:style style:name="{rule_style}" style:family="graphic"><style:graphic-properties '
+                f'draw:fill="solid" draw:fill-color="{to_hex(plan.style.rule)}" fo:padding="0cm"/></style:style>'
+            )
+            frames.append(
+                f'<draw:rect draw:style-name="{rule_style}" svg:x="{_cm(rule.x)}" svg:y="{_cm(rule.y)}" '
+                f'svg:width="{_cm(rule.w)}" svg:height="{_cm(rule.h)}"/>'
             )
         text_frame = "".join(frames)
         note = ""
@@ -99,17 +116,29 @@ def _text_style(name: str, font_px: int, plan: SlidePlan, bold: bool, gap_px: in
     points = font_px * 72 / 96
     weight = "bold" if bold else "normal"
     align = {"left": "start", "center": "center", "right": "end"}[align_name]
-    color = "#{:02x}{:02x}{:02x}".format(*plan.style.color)
+    color = to_hex(plan.style.color)
     margin = _cm(gap_px)
     shadow = ""
     if plan.style.shadow != "none":
-        shade = "#000000" if plan.style.color[0] > 160 else "#ffffff"
-        shadow = f' fo:text-shadow="{shade} 0.06cm 0.08cm"'
+        shadow = f' fo:text-shadow="{to_hex(plan.style.support)} 0.06cm 0.08cm"'
     return (
         f'<style:style style:name="{name}" style:family="paragraph">'
         f'<style:paragraph-properties fo:text-align="{align}" fo:margin-top="{margin}" fo:margin-bottom="0cm"/>'
         f'<style:text-properties fo:font-family="{family}" fo:font-size="{points:.2f}pt" fo:font-weight="{weight}" '
         f'fo:color="{color}"{shadow}/>'
+        "</style:style>"
+    )
+
+
+def _span_style(name: str, font_px: int, plan: SlidePlan, bold: bool, kind: str) -> str:
+    family = escape(family_name())
+    points = font_px * 72 / 96
+    weight = "bold" if bold else "normal"
+    color = {"bullet": plan.style.bullet, "emphasis": plan.style.emphasis}.get(kind, plan.style.color)
+    return (
+        f'<style:style style:name="{name}" style:family="text">'
+        f'<style:text-properties fo:font-family="{family}" fo:font-size="{points:.2f}pt" '
+        f'fo:font-weight="{weight}" fo:color="{to_hex(color)}"/>'
         "</style:style>"
     )
 

@@ -1,5 +1,6 @@
 import base64
 import io
+import re
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
@@ -21,6 +22,10 @@ def test_example_deck_writes_every_format(tmp_path):
     spec = load_deck(EXAMPLE)
     result = build(spec, tmp_path / "out")
     assert result.theme == "thanksgiving"
+    allowed = spec.palette.values()
+    for plan in result.plans:
+        assert {plan.style.color, plan.style.bullet, plan.style.rule, plan.style.emphasis, plan.style.support} <= allowed
+        assert plan.rule is not None
     assert result.when.isoformat() == "2026-11-29"
     assert len({plan.title_px for plan in result.plans}) == 1
     assert len({plan.body_px for plan in result.plans}) == 1
@@ -79,19 +84,24 @@ def _assert_freeshow(path: Path, spec):
             for chunk in line["text"]
         ]
         joined = " ".join("\n".join(values).split())
-        assert slide_spec.title in joined
+        assert _plain(slide_spec.title) in joined
         for point in slide_spec.points:
-            assert point in joined
+            assert _plain(point) in joined
         for item in slide["items"]:
             for line in item["lines"]:
                 style = line["text"][0]["style"]
                 size = int(style.split("font-size:")[1].split("px")[0])
+                if size < 8:
+                    continue
                 if "font-weight:700" in style:
                     title_sizes.add(size)
                 else:
                     body_sizes.add(size)
     assert len(title_sizes) == 1
     assert len(body_sizes) == 1
+    painted = {color.lower() for color in re.findall(r"#[0-9a-fA-F]{6}", path.read_text(encoding="utf-8"))}
+    # The region fallback colour is sampled from the flat centre, which is itself a palette colour.
+    assert painted <= {color.lower() for color in spec.palette.hex_map().values()}
 
 
 def _assert_pptx(path: Path, spec):
@@ -104,9 +114,9 @@ def _assert_pptx(path: Path, spec):
         text = " ".join(
             "\n".join(shape.text_frame.text for shape in ppt_slide.shapes if shape.has_text_frame).split()
         )
-        assert slide_spec.title in text
+        assert _plain(slide_spec.title) in text
         for point in slide_spec.points:
-            assert point in text
+            assert _plain(point) in text
     notes = presentation.slides[1].notes_slide.notes_text_frame.text
     assert "empty centre" in notes
 
@@ -121,9 +131,9 @@ def _assert_odp(path: Path, spec):
         assert len(pages) == len(spec.slides)
         text = " ".join(piece.strip() for piece in root.itertext() if piece.strip())
         for slide in spec.slides:
-            assert slide.title in text
+            assert _plain(slide.title) in text
             for point in slide.points:
-                assert point in text
+                assert _plain(point) in text
         for index in range(len(spec.slides)):
             picture = f"Pictures/slide-{index + 1:02d}.png"
             assert picture in names
@@ -131,3 +141,7 @@ def _assert_odp(path: Path, spec):
                 assert image.size == (spec.width, spec.height)
     document = load(path)
     assert document is not None
+
+
+def _plain(text: str) -> str:
+    return text.replace("*", "")

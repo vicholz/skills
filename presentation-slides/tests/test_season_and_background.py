@@ -3,6 +3,7 @@ from datetime import date
 from PIL import Image
 
 from slides_tool.background import seasonal_background
+from slides_tool.palette import DEFAULT_PALETTE
 from slides_tool.season import image_prompt, resolve_theme
 
 
@@ -31,14 +32,19 @@ def test_prompt_forbids_words_and_keeps_the_centre_clear():
 def test_seasonal_background_has_a_flat_centre_and_decorated_edges():
     theme = resolve_theme(date(2026, 11, 29))
     image = seasonal_background(960, 540, theme, seed=20261129)
-    assert image.getpixel((480, 270)) == theme.center
+    centre_color = DEFAULT_PALETTE.rgb(theme.center)
+    palette = DEFAULT_PALETTE.values()
+    assert image.getpixel((480, 270)) == centre_color
     centre = image.crop((280, 160, 680, 380))
-    assert set(_pixels(centre)) == {theme.center}
+    assert set(_pixels(centre)) == {centre_color}
     edge = image.crop((0, 0, 960, 40))
-    assert len(set(_pixels(edge))) > 1
+    edge_colors = set(_pixels(edge))
+    assert len(edge_colors) > 1
+    assert set(_pixels(image)) <= palette
+    assert edge_colors <= palette
     # A second seed changes the edge but not the centre colour.
     other = seasonal_background(960, 540, theme, seed=99)
-    assert other.getpixel((480, 270)) == theme.center
+    assert other.getpixel((480, 270)) == centre_color
     assert _pixels(image.crop((0, 0, 80, 80))) != _pixels(other.crop((0, 0, 80, 80)))
 
 

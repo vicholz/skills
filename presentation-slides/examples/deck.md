@@ -16,7 +16,7 @@ height: 1080
 
 - One idea, said plainly
 - Large type, the same size on every slide
-- Colour chosen for contrast
+- Colour chosen for *contrast*
 
 notes: Point at the empty centre, then at the type.
 

@@ -5,29 +5,32 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from .palette import DEFAULT_PALETTE, Palette
+
 
 @dataclass(frozen=True)
 class Theme:
     name: str
-    center: tuple[int, int, int]
-    edge: tuple[int, int, int]
-    accent: tuple[int, int, int]
-    accent2: tuple[int, int, int]
+    center: str
+    edge: str
+    decorations: tuple[str, ...]
     motif: str
 
 
+# Centres and edges are palette names. The centre is stamped as one flat colour.
+# Decorations use the other palette colours and stay outside that field.
 THEMES: dict[str, Theme] = {
-    "winter": Theme("winter", (232, 238, 244), (27, 54, 92), (186, 214, 232), (255, 255, 255), "snow"),
-    "spring": Theme("spring", (244, 246, 236), (78, 112, 72), (214, 156, 176), (236, 214, 140), "blossom"),
-    "summer": Theme("summer", (255, 248, 234), (32, 108, 150), (240, 176, 64), (120, 186, 214), "sun"),
-    "autumn": Theme("autumn", (250, 244, 230), (116, 58, 30), (190, 92, 40), (206, 160, 64), "leaf"),
-    "christmas": Theme("christmas", (246, 242, 234), (18, 78, 48), (168, 36, 44), (214, 176, 84), "holly"),
-    "halloween": Theme("halloween", (236, 230, 242), (42, 24, 64), (232, 126, 36), (96, 74, 128), "moon"),
-    "thanksgiving": Theme("thanksgiving", (248, 240, 224), (108, 60, 28), (176, 92, 38), (196, 150, 58), "harvest"),
-    "valentine": Theme("valentine", (255, 244, 246), (132, 40, 68), (210, 78, 108), (244, 180, 196), "hearts"),
-    "easter": Theme("easter", (248, 246, 240), (108, 142, 168), (176, 206, 160), (236, 190, 206), "blossom"),
-    "new_year": Theme("new_year", (236, 238, 244), (18, 26, 48), (214, 184, 108), (176, 196, 220), "spark"),
-    "st_patrick": Theme("st_patrick", (240, 246, 236), (20, 96, 52), (64, 150, 78), (190, 210, 112), "shamrock"),
+    "winter": Theme("winter", "white", "dark_grey", ("blue", "white", "yellow"), "snow"),
+    "spring": Theme("spring", "white", "dark_grey", ("yellow", "blue", "tan", "red"), "blossom"),
+    "summer": Theme("summer", "white", "dark_grey", ("yellow", "blue", "red"), "sun"),
+    "autumn": Theme("autumn", "tan", "dark_grey", ("yellow", "red", "tan", "blue"), "leaf"),
+    "christmas": Theme("christmas", "white", "dark_grey", ("red", "yellow", "tan", "blue"), "holly"),
+    "halloween": Theme("halloween", "tan", "dark_grey", ("yellow", "red", "blue"), "moon"),
+    "thanksgiving": Theme("thanksgiving", "tan", "dark_grey", ("yellow", "red", "tan", "blue"), "harvest"),
+    "valentine": Theme("valentine", "white", "dark_grey", ("red", "yellow", "tan"), "hearts"),
+    "easter": Theme("easter", "white", "dark_grey", ("yellow", "blue", "tan", "red"), "blossom"),
+    "new_year": Theme("new_year", "white", "dark_grey", ("yellow", "blue", "white"), "spark"),
+    "st_patrick": Theme("st_patrick", "white", "dark_grey", ("yellow", "blue", "tan"), "shamrock"),
 }
 
 
@@ -44,7 +47,9 @@ def resolve_theme(when: date, hemisphere: str = "north", override: str | None = 
     return THEMES[_season(when, hemisphere)]
 
 
-def image_prompt(width: int, height: int, description: str) -> str:
+def image_prompt(width: int, height: int, description: str, palette: Palette | None = None) -> str:
+    book = palette or DEFAULT_PALETTE
+    swatches = ", ".join(f"{name.replace('_', ' ')} {color.upper()}" for name, color in book.hex_map().items())
     subject = description.strip() or "a seasonal theme chosen from the date"
     return (
         f"Create a {width}x{height} pixel 16:9 presentation background. "
@@ -54,7 +59,9 @@ def image_prompt(width: int, height: int, description: str) -> str:
         "no vignette, and no objects. "
         "Keep every illustration, pattern, and decoration in the outer edges and corners only. "
         "Do not include any words, letters, numbers, logos, or watermarks. "
-        "The centre must stay empty so slide text can sit on one colour."
+        "The centre must stay empty so slide text can sit on one colour. "
+        f"Use only these colours: {swatches}. "
+        "The flat centre is one of those colours, with nothing else mixed into it."
     )
 
 

@@ -5,6 +5,7 @@ from PIL import Image, ImageDraw
 from slides_tool.background import seasonal_background
 from slides_tool.fit import layout_deck
 from slides_tool.model import DeckSpec, SlideSpec
+from slides_tool.palette import DEFAULT_PALETTE
 from slides_tool.region import choose_text_style, contrast_ratio, find_region, safe_margins, sample_colors
 from slides_tool.render import render_text_layer
 from slides_tool.season import resolve_theme
@@ -74,8 +75,9 @@ def test_text_sits_in_the_calm_region_and_aligns_to_it():
     spec = _deck([SlideSpec(title="Quiet side", points=["Words stay on the flat colour"])], width, height)
     plan = layout_deck(spec, [image], [region])[0]
     assert plan.align == "left"
-    assert plan.style.color[0] < 80
+    assert plan.style.color == DEFAULT_PALETTE.dark_grey
     assert plan.style.contrast >= 4.5
+    _assert_palette(plan)
     centre = (
         plan.region.x + plan.region.w // 2,
         plan.region.y + plan.region.h // 2,
@@ -87,9 +89,40 @@ def test_contrast_picks_the_readable_colour_and_outlines_only_when_weak():
     light = choose_text_style([(250, 248, 242)] * 4)
     dark = choose_text_style([(18, 22, 32)] * 4)
     mid = choose_text_style([(128, 128, 128)] * 4)
-    assert light.color[0] < 80 and light.contrast >= 7 and light.shadow == "none"
-    assert dark.color[0] > 200 and dark.contrast >= 7 and dark.shadow == "none"
-    assert mid.shadow == "outline"
-    assert mid.contrast == max(contrast_ratio(mid.color, (128, 128, 128)), 0)
+    assert light.color == DEFAULT_PALETTE.dark_grey and light.contrast >= 7 and light.shadow == "none"
+    assert dark.color == DEFAULT_PALETTE.white and dark.contrast >= 7 and dark.shadow == "none"
+    assert mid.color in DEFAULT_PALETTE.values()
+    assert mid.contrast == contrast_ratio(mid.color, (128, 128, 128))
+    assert mid.shadow == ("none" if mid.contrast >= 7 else "subtle" if mid.contrast >= 4.5 else "outline")
+    for style in (light, dark, mid):
+        assert style.bullet != style.color
+        assert style.rule != style.color
+        assert style.emphasis != style.color
+        assert {style.color, style.bullet, style.rule, style.emphasis, style.support} <= DEFAULT_PALETTE.values()
     samples = sample_colors(Image.new("RGB", (400, 300), (250, 248, 242)), find_region(Image.new("RGB", (400, 300), (250, 248, 242)), 24, 20))
     assert choose_text_style(samples).shadow == "none"
+
+
+def test_palette_override_changes_accents_and_emphasis_is_marked():
+    spec = _deck([SlideSpec(title="Hello", points=["Words stay *clear*"])])
+    spec.palette = DEFAULT_PALETTE.override({"yellow": "00AA00"})
+    image = Image.new("RGB", (spec.width, spec.height), (255, 255, 255))
+    margin_x, margin_y = safe_margins(spec.width, spec.height)
+    region = find_region(image, margin_x, margin_y)
+    plan = layout_deck(spec, [image], [region])[0]
+    assert plan.style.color == DEFAULT_PALETTE.dark_grey
+    assert plan.style.bullet == (0x00, 0xAA, 0x00)
+    kinds = [kind for line in plan.lines for _part, kind in line.runs]
+    assert "emphasis" in kinds
+    assert "bullet" in kinds
+    assert plan.rule is not None
+    _assert_palette(plan, spec.palette.values())
+
+
+def _assert_palette(plan, allowed=None):
+    allowed = DEFAULT_PALETTE.values() if allowed is None else allowed
+    assert plan.style.color in allowed
+    assert plan.style.bullet in allowed
+    assert plan.style.rule in allowed
+    assert plan.style.emphasis in allowed
+    assert plan.style.support in allowed

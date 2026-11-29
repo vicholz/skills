@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date
 
+from .palette import DEFAULT_PALETTE, Palette
+
 
 @dataclass
 class SlideSpec:
@@ -44,6 +46,7 @@ class DeckSpec:
     background_prompt: str | None = None
     author: str = ""
     source: str = ""
+    palette: Palette = field(default_factory=lambda: DEFAULT_PALETTE)
 
 
 @dataclass(frozen=True)
@@ -68,6 +71,10 @@ class TextStyle:
     contrast: float
     shadow: str  # none | subtle | outline
     region_color: tuple[int, int, int]
+    bullet: tuple[int, int, int]
+    rule: tuple[int, int, int]
+    emphasis: tuple[int, int, int]
+    support: tuple[int, int, int]
 
 
 @dataclass
@@ -79,6 +86,8 @@ class InkLine:
     height: int
     role: str
     font_px: int
+    # (text, kind) where kind is "text", "bullet", or "emphasis".
+    runs: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def bottom(self) -> int:
@@ -96,6 +105,7 @@ class SlidePlan:
     title_px: int
     body_px: int
     lines: list[InkLine] = field(default_factory=list)
+    rule: Rect | None = None
 
     def lines_for(self, role: str) -> list[InkLine]:
         return [line for line in self.lines if line.role == role]

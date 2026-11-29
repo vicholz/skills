@@ -16,6 +16,7 @@ from .model import DeckSpec, SlidePlan
 from .odp_out import write_odp
 from .pptx_out import write_pptx
 from .region import find_region, safe_margins
+from .palette import to_hex
 from .render import render_slide
 from .season import image_prompt, resolve_theme
 from .spec import DeckError
@@ -65,12 +66,12 @@ def build(spec: DeckSpec, output: str | Path, formats: set[str] | None = None) -
             backgrounds.append(load_cover(image_path, spec.width, spec.height))
             continue
         if slide.background_prompt:
-            prompts.append(f"Slide {index + 1}: {image_prompt(spec.width, spec.height, slide.background_prompt)}")
+            prompts.append(f"Slide {index + 1}: {image_prompt(spec.width, spec.height, slide.background_prompt, spec.palette)}")
         elif spec.background_prompt and not deck_prompt_used:
-            prompts.append(image_prompt(spec.width, spec.height, spec.background_prompt))
+            prompts.append(image_prompt(spec.width, spec.height, spec.background_prompt, spec.palette))
             deck_prompt_used = True
         backgrounds.append(
-            seasonal_background(spec.width, spec.height, theme, seed=int(when.strftime("%Y%m%d")) + index)
+            seasonal_background(spec.width, spec.height, theme, seed=int(when.strftime("%Y%m%d")) + index, palette=spec.palette)
         )
     regions = [find_region(image, margin_x, margin_y) for image in backgrounds]
     plans = layout_deck(spec, backgrounds, regions)
@@ -118,6 +119,7 @@ def _layout_report(spec: DeckSpec, theme: str, when: date, plans: list[SlidePlan
         "title_px": plans[0].title_px if plans else 0,
         "body_px": plans[0].body_px if plans else 0,
         "font": "Source Sans 3",
+        "palette": spec.palette.hex_map(),
         "slides": [
             {
                 "title": spec.slides[plan.index].title,
@@ -127,8 +129,11 @@ def _layout_report(spec: DeckSpec, theme: str, when: date, plans: list[SlidePlan
                 "body_px": plan.body_px,
                 "contrast": round(plan.style.contrast, 2),
                 "shadow": plan.style.shadow,
-                "text_color": "#{:02x}{:02x}{:02x}".format(*plan.style.color),
-                "region_color": "#{:02x}{:02x}{:02x}".format(*plan.style.region_color),
+                "text_color": to_hex(plan.style.color),
+                "bullet_color": to_hex(plan.style.bullet),
+                "rule_color": to_hex(plan.style.rule),
+                "emphasis_color": to_hex(plan.style.emphasis),
+                "region_color": to_hex(plan.style.region_color),
                 "region": {"x": plan.region.x, "y": plan.region.y, "w": plan.region.w, "h": plan.region.h},
                 "box": {"x": plan.box.x, "y": plan.box.y, "w": plan.box.w, "h": plan.box.h},
             }

@@ -13,7 +13,7 @@ _WRAP_RATIO = 0.92
 
 def layout_deck(spec: DeckSpec, backgrounds, regions: list[Rect]) -> list[SlidePlan]:
     margin_x, margin_y = safe_margins(spec.width, spec.height)
-    styles = [choose_text_style(sample_colors(backgrounds[index], regions[index])) for index in range(len(spec.slides))]
+    styles = [choose_text_style(sample_colors(backgrounds[index], regions[index]), spec.palette) for index in range(len(spec.slides))]
     boxes = [_fit_box(regions[index], styles[index], margin_x, margin_y, spec.width, spec.height) for index in range(len(spec.slides))]
     aligns = [_alignment(regions[index], spec.width, spec.height) for index in range(len(spec.slides))]
     title_px = _title_size(spec, boxes)
@@ -73,7 +73,7 @@ def _title_size(spec: DeckSpec, boxes: list[Rect]) -> int:
         for slide, box in zip(spec.slides, boxes):
             if not slide.has_title:
                 continue
-            lines = _wrap(slide.title, font, box.w * _WRAP_RATIO)
+            lines = _wrap(_plain(slide.title), font, box.w * _WRAP_RATIO)
             if len(lines) > 4:
                 return False
             used = _stack_height(font, size, len(lines))
@@ -101,7 +101,7 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
                 continue
             used = 0
             if slide.has_title and title_font is not None:
-                title_lines = _wrap(slide.title, title_font, box.w * _WRAP_RATIO)
+                title_lines = _wrap(_plain(slide.title), title_font, box.w * _WRAP_RATIO)
                 used += _stack_height(title_font, title_px, len(title_lines))
                 used += int(title_px * 0.42)
             body_count = 0
@@ -117,19 +117,19 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
 
 def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[str, str], style: TextStyle, title_px: int, body_px: int) -> SlidePlan:
     horizontal, vertical = align
-    rows: list[tuple[str, str, int, ImageFont.FreeTypeFont]] = []
+    rows: list[tuple[str, str, int, ImageFont.FreeTypeFont, list[tuple[str, str]]]] = []
     if slide.has_title and title_px:
         font = load_font("bold", title_px)
-        for line in _wrap(slide.title, font, box.w * _WRAP_RATIO):
-            rows.append((line, "title", title_px, font))
+        for line, runs in _wrap_item(slide.title, font, box.w * _WRAP_RATIO, bullet=False):
+            rows.append((line, "title", title_px, font, runs))
     if slide.has_body and body_px:
         font = load_font("regular", body_px)
         for text, bullet in slide.body_lines():
-            for line in _wrap_item(text, font, box.w * _WRAP_RATIO, bullet):
-                rows.append((line, "body", body_px, font))
+            for line, runs in _wrap_item(text, font, box.w * _WRAP_RATIO, bullet):
+                rows.append((line, "body", body_px, font, runs))
 
-    gap = int(title_px * 0.42) if any(role == "title" for _, role, _, _ in rows) and any(role == "body" for _, role, _, _ in rows) else 0
-    heights = [_em_height(font) for *_, font in rows]
+    gap = int(title_px * 0.42) if any(role == "title" for _, role, _, _, _ in rows) and any(role == "body" for _, role, _, _, _ in rows) else 0
+    heights = [_em_height(font) for _text, _role, _size, font, _runs in rows]
     spacers = _spacers(rows, title_px, body_px, gap)
     total = sum(heights) + sum(spacers)
     if vertical == "top":
@@ -139,14 +139,14 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
     else:
         y = box.y + (box.h - total) // 2
 
-    body_advances = [font.getlength(text) for text, role, _size, font in rows if role == "body"]
+    body_advances = [font.getlength(text) for text, role, _size, font, _runs in rows if role == "body"]
     # A centred calm region still gets a centred title. Bullets share one left edge
     # inside a column that is itself centred, so the markers line up.
     body_column_x = None
     if horizontal == "center" and body_advances:
         body_column_x = int(box.x + (box.w - max(body_advances)) / 2)
     lines: list[InkLine] = []
-    for line_index, ((text, role, size, font), height) in enumerate(zip(rows, heights)):
+    for line_index, ((text, role, size, font, runs), height) in enumerate(zip(rows, heights)):
         advance = font.getlength(text)
         if role == "body" and body_column_x is not None:
             x = body_column_x
@@ -156,10 +156,11 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
             x = int(box.right - advance)
         else:
             x = int(box.x + (box.w - advance) / 2)
-        lines.append(InkLine(text=text, x=x, y=int(y), width=math_ceil(advance), height=height, role=role, font_px=size))
+        lines.append(InkLine(text=text, x=x, y=int(y), width=math_ceil(advance), height=height, role=role, font_px=size, runs=runs))
         y += height
         if line_index < len(spacers):
             y += spacers[line_index]
+    rule = _title_rule(lines, box, horizontal, title_px)
     return SlidePlan(
         index=index,
         region=region,
@@ -170,18 +171,22 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
         title_px=title_px,
         body_px=body_px,
         lines=lines,
+        rule=rule,
     )
 
 
-def _wrap_item(text: str, font: ImageFont.FreeTypeFont, max_width: float, bullet: bool) -> list[str]:
+def _wrap_item(text: str, font: ImageFont.FreeTypeFont, max_width: float, bullet: bool) -> list[tuple[str, list[tuple[str, str]]]]:
     prefix = "•  " if bullet else ""
-    if not prefix:
-        return _wrap(text, font, max_width)
-    prefix_width = font.getlength(prefix)
-    lines = _wrap(text, font, max(max_width - prefix_width, max_width * 0.5))
-    if not lines:
+    prefix_width = font.getlength(prefix) if prefix else 0
+    usable = max_width if not prefix else max(max_width - prefix_width, max_width * 0.5)
+    marked = _wrap_marked(text, font, usable)
+    if not marked:
         return []
-    return [prefix + lines[0], *lines[1:]]
+    composed: list[tuple[str, list[tuple[str, str]]]] = []
+    for index, (line, flags) in enumerate(marked):
+        runs = _runs(line, flags, prefix if index == 0 else "")
+        composed.append(("".join(part for part, _kind in runs), runs))
+    return composed
 
 
 def _wrap(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[str]:
@@ -220,6 +225,88 @@ def _break_word(word: str, font: ImageFont.FreeTypeFont, max_width: float) -> li
     if buffer:
         parts.append(buffer)
     return parts
+
+
+def _title_rule(lines: list[InkLine], box: Rect, align: str, title_px: int) -> Rect | None:
+    titles = [line for line in lines if line.role == "title"]
+    if not titles or title_px <= 0:
+        return None
+    bottom = max(line.bottom for line in titles)
+    rule_h = max(4, title_px // 16)
+    rule_w = max(36, min(int(title_px * 2.6), int(box.w * 0.34)))
+    if align == "right":
+        anchor = max(line.x + line.width for line in titles)
+        left = anchor - rule_w
+    elif align == "left":
+        left = min(line.x for line in titles)
+    else:
+        title_left = min(line.x for line in titles)
+        title_right = max(line.x + line.width for line in titles)
+        left = (title_left + title_right - rule_w) // 2
+    bodies = [line for line in lines if line.role == "body"]
+    if bodies:
+        space = min(line.y for line in bodies) - bottom
+        top = bottom + max(2, (space - rule_h) // 2) if space > rule_h else bottom + 2
+    else:
+        top = bottom + max(6, title_px // 10)
+    left = max(box.x, min(left, box.right - rule_w))
+    top = max(box.y, min(top, box.bottom - rule_h))
+    return Rect(left, top, rule_w, rule_h)
+
+
+def _plain(text: str) -> str:
+    return _strip_emphasis(text)[0]
+
+
+def _strip_emphasis(text: str) -> tuple[str, list[bool]]:
+    """Turn *emphasised words* into plain text plus a per-character flag. Asterisks are not drawn."""
+    plain: list[str] = []
+    marks: list[bool] = []
+    index = 0
+    while index < len(text):
+        if text[index] == "*":
+            end = text.find("*", index + 1)
+            if end > index + 1:
+                chunk = text[index + 1 : end]
+                plain.append(chunk)
+                marks.extend([True] * len(chunk))
+                index = end + 1
+                continue
+        plain.append(text[index])
+        marks.append(False)
+        index += 1
+    return "".join(plain), marks
+
+
+def _wrap_marked(text: str, font: ImageFont.FreeTypeFont, max_width: float) -> list[tuple[str, list[bool]]]:
+    plain, marks = _strip_emphasis(text)
+    lines = _wrap(plain, font, max_width)
+    cursor = 0
+    marked: list[tuple[str, list[bool]]] = []
+    for line in lines:
+        found = plain.find(line, cursor)
+        start = found if found >= 0 else cursor
+        flags = marks[start : start + len(line)]
+        if len(flags) < len(line):
+            flags.extend([False] * (len(line) - len(flags)))
+        marked.append((line, flags))
+        cursor = start + len(line)
+    return marked
+
+
+def _runs(line: str, flags: list[bool], prefix: str) -> list[tuple[str, str]]:
+    runs: list[tuple[str, str]] = []
+    if prefix:
+        runs.append((prefix, "bullet"))
+    if not line:
+        return runs
+    start = 0
+    for index in range(1, len(line) + 1):
+        if index == len(line) or flags[index] != flags[start]:
+            kind = "emphasis" if flags[start] else "text"
+            runs.append((line[start:index], kind))
+            start = index
+    return runs
 
 
 def _spacers(rows, title_px: int, body_px: int, gap: int) -> list[int]:
