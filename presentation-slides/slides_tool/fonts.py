@@ -123,6 +123,11 @@ def css_weight(weight: str) -> str:
     return _CSS_WEIGHT.get(weight, "400")
 
 
+def report_name() -> str:
+    """Face names written into layout reports and import notes."""
+    return "Montserrat, Caveat Brush"
+
+
 def family_name(weight: str = "regular") -> str:
     if weight == "brush":
         return "Caveat Brush"

@@ -41,8 +41,13 @@ def test_example_deck_writes_every_format(tmp_path):
     _assert_pptx(tmp_path / "out" / "seasonal-notes.pptx", spec)
     _assert_odp(tmp_path / "out" / "seasonal-notes.odp", spec)
     _assert_project(tmp_path / "out" / "seasonal-notes.project")
-    assert (tmp_path / "out" / "GOOGLE-SLIDES.txt").is_file()
-    assert "Import" in (tmp_path / "out" / "GOOGLE-SLIDES.txt").read_text(encoding="utf-8")
+    notes = (tmp_path / "out" / "GOOGLE-SLIDES.txt").read_text(encoding="utf-8")
+    assert "Import" in notes
+    assert "Montserrat" in notes and "Caveat Brush" in notes
+    assert "Source Sans" not in notes
+    layout = json.loads((tmp_path / "out" / "layout.json").read_text(encoding="utf-8"))
+    assert layout["font"] == "Montserrat, Caveat Brush"
+    assert "Source Sans" not in json.dumps(layout)
 
 
 def test_committed_previews_match_a_fresh_render(tmp_path):
@@ -163,10 +168,16 @@ def _assert_project(path: Path):
         files = payload["files"]
         assert files
         for name in files:
-            assert name in names
+            assert Path(name).name in names
         show = next(iter(payload["shows"].values()))
         for entry in show["media"].values():
             assert entry["path"] in files
+        fonts = show["settings"]["customFonts"]
+        assert fonts
+        for font in fonts:
+            assert not Path(font["path"]).is_absolute()
+            assert font["path"].startswith("fonts/")
+            assert font["name"] in {"Montserrat", "Caveat Brush"}
 
 
 def test_relink_writes_absolute_paths(tmp_path):
@@ -175,8 +186,17 @@ def test_relink_writes_absolute_paths(tmp_path):
     build(spec, out, {"freeshow"})
     show = next(out.glob("*.show"))
     root = tmp_path / "linked"
+    _before_id, before = load_show(show)
+    for font in before["settings"]["customFonts"]:
+        assert not Path(font["path"]).is_absolute()
+        assert (show.parent / font["path"]).is_file()
     relink_show(show, root)
     _show_id, data = load_show(show)
+    for font in data["settings"]["customFonts"]:
+        linked = Path(font["path"])
+        assert linked.is_absolute()
+        assert linked.is_file()
+        assert "Source Sans" not in linked.name
     for entry in data["media"].values():
         linked = Path(entry["path"])
         assert linked.is_absolute()

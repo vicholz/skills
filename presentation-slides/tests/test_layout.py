@@ -3,8 +3,9 @@ from datetime import date
 from PIL import Image, ImageDraw
 
 from slides_tool.background import seasonal_background
-from slides_tool.fit import layout_deck
-from slides_tool.model import DeckSpec, SlideSpec
+from slides_tool.fit import _WRAP_RATIO, _body_size, _wrap_item, layout_deck
+from slides_tool.fonts import body_weight, load_font, tracked_width
+from slides_tool.model import DeckSpec, Rect, SlideSpec
 from slides_tool.palette import DEFAULT_PALETTE
 from slides_tool.region import choose_text_style, contrast_ratio, find_region, safe_margins, sample_colors
 from slides_tool.render import render_text_layer
@@ -119,6 +120,22 @@ def test_palette_override_changes_accents_and_emphasis_is_marked():
     assert "bullet" in kinds
     assert plan.rule is not None
     _assert_palette(plan, spec.palette.values())
+
+
+def test_bulleted_phrase_includes_the_marker_and_stays_on_one_line():
+    """'The service begins shortly' was wrapped at the size where the bullet left it about 5px over."""
+    phrase = "The service begins shortly"
+    full = tracked_width(load_font(body_weight(), 48), "•  " + phrase)
+    box_w = (full - 5) / _WRAP_RATIO
+    spec = _deck([SlideSpec(title="Welcome", points=[phrase, "A second short line"])], width=1920, height=1080)
+    box = Rect(0, 0, box_w, 900)
+    size = _body_size(spec, [box], title_px=60)
+    font = load_font(body_weight(), size)
+    wrapped = _wrap_item(phrase, font, box_w * _WRAP_RATIO, True)
+    assert wrapped is not None
+    assert len(wrapped) == 1
+    assert phrase in wrapped[0][0]
+    assert tracked_width(font, wrapped[0][0]) <= box_w * _WRAP_RATIO + 0.5
 
 
 def test_long_words_stay_whole_and_close_body_lines_do_not_wrap():

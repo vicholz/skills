@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import json
+import shutil
 import time
 import uuid
 import zipfile
@@ -72,13 +73,7 @@ def write_show(
         "settings": {
             "activeLayout": layout_id,
             "template": None,
-            "customFonts": [
-                # FontFace is registered under this name (fonts.ts loadLocalFont).
-                # Every Montserrat file shares the family "Montserrat"; its own
-                # weight selects Light or Bold. The path is this machine's copy.
-                {"type": "local", "name": family_name(weight), "path": str(font_file(weight))}
-                for weight in ("light", "regular", "semibold", "bold", "brush")
-            ],
+            "customFonts": _bundle_fonts(destination.parent),
         },
         "timestamps": {"created": now, "modified": now, "used": None},
         "meta": {"title": spec.title, "author": spec.author},
@@ -89,6 +84,42 @@ def write_show(
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps([show_id, show], indent=2, ensure_ascii=False), encoding="utf-8")
     return destination
+
+
+_FONT_WEIGHTS = ("thin", "light", "regular", "semibold", "bold", "extrabold", "black", "brush")
+
+
+def _bundle_fonts(output: Path) -> list[dict]:
+    """Copy faces next to the show and record portable paths.
+
+    FreeShow's ``loadLocalFont`` (``src/frontend/components/helpers/fonts.ts``)
+    fetches ``customFonts[].path`` and registers a FontFace under ``name``.
+    A path from the machine that built the show does not exist anywhere else,
+    and a relative path is turned into ``file:///`` from the filesystem root,
+    so it does not load either. The CSS still names the families (``Montserrat``
+    with a weight, or ``Caveat Brush``), which works when those faces are
+    installed. The ``.project`` zip lists these same relative paths in
+    ``files``, and ``extractZipDataAndMedia`` rewrites them to extracted
+    absolute paths on import. ``relink`` does the same on this computer.
+    """
+    font_dir = output / "fonts"
+    font_dir.mkdir(parents=True, exist_ok=True)
+    bundled: list[dict] = []
+    seen: set[str] = set()
+    for weight in _FONT_WEIGHTS:
+        source = font_file(weight)
+        if source.name in seen:
+            continue
+        seen.add(source.name)
+        target = font_dir / source.name
+        if not target.is_file() or target.stat().st_size != source.stat().st_size:
+            shutil.copy2(source, target)
+        bundled.append({"type": "local", "name": family_name(weight), "path": f"fonts/{source.name}"})
+    for licence in source.parent.glob("OFL-*.txt"):
+        dest = font_dir / licence.name
+        if not dest.is_file():
+            shutil.copy2(licence, dest)
+    return bundled
 
 
 def write_project(show_file: Path, media_files: list[Path], destination: Path) -> Path:
@@ -104,6 +135,8 @@ def write_project(show_file: Path, media_files: list[Path], destination: Path) -
     for entry, media_path in zip(show.get("media", {}).values(), media_files):
         entry["path"] = media_path.name
         names.append(media_path.name)
+    font_paths = [font.get("path") for font in (show.get("settings") or {}).get("customFonts") or [] if font.get("path")]
+    names.extend(path for path in font_paths if path not in names)
     payload = {
         "project": {
             "name": show.get("name") or "Presentation",
@@ -120,6 +153,10 @@ def write_project(show_file: Path, media_files: list[Path], destination: Path) -
         package.writestr("data.json", json.dumps(payload))
         for media_path in media_files:
             package.write(media_path, media_path.name)
+        font_dir = show_file.parent / "fonts"
+        for path in font_paths:
+            # Import looks the zip entry up by the path's basename.
+            package.write(font_dir / Path(path).name, Path(path).name)
     return destination
 
 
@@ -136,6 +173,13 @@ def relink_show(show_file: Path, media_root: Path) -> Path:
             target.write_bytes(base64.b64decode(blob.split(",", 1)[1]))
         if target.is_file():
             entry["path"] = str(target.resolve())
+    for font in (show.get("settings") or {}).get("customFonts") or []:
+        path = font.get("path") or ""
+        if not path or Path(path).is_absolute():
+            continue
+        candidate = (show_file.parent / path).resolve()
+        if candidate.is_file():
+            font["path"] = str(candidate)
     text = json.dumps([show_id, show] if show_id else show, indent=2, ensure_ascii=False)
     show_file.write_text(text, encoding="utf-8")
     return show_file

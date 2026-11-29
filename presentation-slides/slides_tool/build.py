@@ -15,6 +15,7 @@ from .freeshow import write_project, write_show
 from .model import DeckSpec, SlidePlan
 from .odp_out import write_odp
 from .pptx_out import write_pptx
+from .fonts import report_name
 from .region import find_region, safe_margins
 from .palette import to_hex
 from .render import render_slide
@@ -120,7 +121,7 @@ def _layout_report(spec: DeckSpec, theme: str, when: date, plans: list[SlidePlan
         "safe_margin": {"x": margin_x, "y": margin_y},
         "title_px": plans[0].title_px if plans else 0,
         "body_px": plans[0].body_px if plans else 0,
-        "font": "Source Sans 3",
+        "font": report_name(),
         "palette": spec.palette.hex_map(),
         "slides": [
             {
@@ -159,8 +160,9 @@ def _write_google_notes(path: Path, title: str) -> Path:
                 "media: the .pptx file as application/vnd.openxmlformats-officedocument.presentationml.presentation",
                 "The Drive API has to be enabled on the Google Cloud project, and the call needs an OAuth token with drive.file scope.",
                 "",
-                "Text is set in Source Sans 3. If that font is not installed, Google Slides substitutes another sans-serif.",
-                "Lines are wrapped a little short of the box so a substituted font still fits.",
+                "Text is set in Montserrat (Light for body, Bold for titles). Emphasis uses Caveat Brush.",
+                "Install those faces to match the PNG. The files and their SIL OFL licences are in fonts/ next to this tool, and a copy is written next to the FreeShow show.",
+                "If they are missing, Google Slides substitutes another face and the line breaks can move.",
                 "",
             ]
         ),

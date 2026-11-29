@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PIL import ImageFont
 
-from .fonts import body_weight, line_box, load_font, title_weight, tracked_width
+from .fonts import TRACKING_EM, body_weight, line_box, load_font, title_weight, tracked_width
 from .model import DeckSpec, InkLine, Rect, SlidePlan, SlideSpec, TextStyle
 from .region import choose_text_style, safe_margins, sample_colors
 
@@ -132,7 +132,10 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
                 biggest = smaller
                 break
     # If a modestly smaller shared size keeps a body line in one piece, use it.
-    modest = max(floor, int(round(biggest * 0.85)))
+    # Floor, not round: round(56 * 0.85) is 48, and a bulleted line can be
+    # a few pixels over at 48 while 47 fits. The loop has to be allowed to
+    # reach that size.
+    modest = max(floor, int(biggest * 0.85))
     best = biggest
     best_wraps = _body_wraps(spec, boxes, biggest)
     for size in range(biggest - 1, modest - 1, -1):
@@ -144,6 +147,12 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
             best_wraps = wraps
             if wraps == 0:
                 break
+    # One more step when the bullet and its indent still poke a line over the
+    # column at the cutoff.
+    if best_wraps and best - 1 >= max(8, modest - 1) and ok(best - 1):
+        wraps = _body_wraps(spec, boxes, best - 1)
+        if wraps < best_wraps:
+            best = best - 1
     return best
 
 
@@ -220,10 +229,18 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
     )
 
 
+def _bullet_indent(font: ImageFont.FreeTypeFont) -> float:
+    """Width of the marker, the gap after it, and the tracking step that joins them to the words."""
+    prefix = "•  "
+    return tracked_width(font, prefix) + int(getattr(font, "size", 0) or 0) * TRACKING_EM
+
+
 def _wrap_item(text: str, font: ImageFont.FreeTypeFont, max_width: float, bullet: bool) -> list[tuple[str, list[tuple[str, str]]]]:
     prefix = "•  " if bullet else ""
-    prefix_width = tracked_width(font, prefix) if prefix else 0
-    usable = max_width if not prefix else max(max_width - prefix_width, max_width * 0.5)
+    # Continuation lines use the same indent so they line up under the words,
+    # not under the marker. The first line spends that width on the marker.
+    indent = _bullet_indent(font) if prefix else 0.0
+    usable = max_width if not prefix else max(max_width - indent, max_width * 0.5)
     marked = _wrap_marked(text, font, usable)
     if marked is None:
         return None
@@ -264,10 +281,15 @@ def _body_wraps(spec: DeckSpec, boxes: list[Rect], size: int) -> int:
     extra = 0
     for slide, box in zip(spec.slides, boxes):
         for text, bullet in slide.body_lines():
-            wrapped = _wrap_item(text, font, box.w * _WRAP_RATIO, bullet)
+            limit = box.w * _WRAP_RATIO
+            wrapped = _wrap_item(text, font, limit, bullet)
             if not wrapped:
                 continue
             extra += max(0, len(wrapped) - 1)
+            # A single line that still hangs past the column (the marker was
+            # left out of the budget) is not "one piece".
+            if len(wrapped) == 1 and tracked_width(font, wrapped[0][0]) > limit + 0.5:
+                extra += 1
     return extra
 
 
