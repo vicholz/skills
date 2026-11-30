@@ -330,12 +330,6 @@ def _text_css(size: int, weight: str, plan: SlidePlan, kind: str) -> str:
         f"font-weight:{weight_css}",
         f"color:{to_hex(color)}",
     ]
-    shade = to_hex(plan.style.support)
-    if plan.style.shadow == "subtle":
-        red, green, blue = plan.style.support
-        parts.append(f"text-shadow:0px 3px 8px rgba({red},{green},{blue},0.45)")
-    elif plan.style.shadow == "outline":
-        parts.append(f"-webkit-text-stroke:2px {shade}")
     return ";".join(parts) + ";"
 
 

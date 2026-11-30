@@ -1,4 +1,4 @@
-"""Draw fitted text onto a background. Shadow or outline is added only when contrast is marginal."""
+"""Draw fitted text onto a background. Text is flat: no shadow, outline, or glow."""
 
 from __future__ import annotations
 
@@ -31,7 +31,6 @@ def render_text_layer(plan: SlidePlan, size: tuple[int, int]) -> Image.Image:
         gap = line.font_px * TRACKING_EM
         for index, (char, kind, font) in enumerate(pieces):
             fill = (*_run_color(plan, kind), 255)
-            _draw_support(draw, (cursor, baseline), char, font, plan)
             draw.text((cursor, baseline), char, font=font, fill=fill, anchor="ls")
             cursor += float(font.getlength(char))
             if index < len(pieces) - 1:
@@ -52,16 +51,3 @@ def _run_color(plan: SlidePlan, kind: str) -> tuple[int, int, int]:
         return plan.style.emphasis
     return plan.style.color
 
-
-def _draw_support(draw: ImageDraw.ImageDraw, origin: tuple[float, int], text: str, font, plan: SlidePlan) -> None:
-    shadow = plan.style.shadow
-    if shadow == "none":
-        return
-    support = (*plan.style.support, 150 if shadow == "subtle" else 220)
-    if shadow == "subtle":
-        draw.text((origin[0] + 2, origin[1] + 3), text, font=font, fill=support, anchor="ls")
-        return
-    for dx in (-2, -1, 0, 1, 2):
-        for dy in (-2, -1, 0, 1, 2):
-            if dx or dy:
-                draw.text((origin[0] + dx, origin[1] + dy), text, font=font, fill=support, anchor="ls")

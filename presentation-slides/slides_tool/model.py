@@ -70,7 +70,7 @@ class Rect:
 class TextStyle:
     color: tuple[int, int, int]
     contrast: float
-    shadow: str  # none | subtle | outline
+    shadow: str  # always "none"; text has no shadow, outline, or glow
     region_color: tuple[int, int, int]
     bullet: tuple[int, int, int]
     rule: tuple[int, int, int]

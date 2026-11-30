@@ -48,6 +48,11 @@ def test_example_deck_writes_every_format(tmp_path):
     layout = json.loads((tmp_path / "out" / "layout.json").read_text(encoding="utf-8"))
     assert layout["font"] == "Montserrat, Caveat Brush"
     assert "Source Sans" not in json.dumps(layout)
+    for slide in layout["slides"]:
+        assert slide["shadow"] == "none"
+        assert slide["box"]["w"] == slide["region"]["w"]
+        assert slide["box"]["x"] == slide["region"]["x"]
+    _assert_no_text_effect(tmp_path / "out")
 
 
 def test_committed_previews_match_a_fresh_render(tmp_path):
@@ -158,6 +163,24 @@ def _assert_odp(path: Path, spec):
                 assert image.size == (spec.width, spec.height)
     document = load(path)
     assert document is not None
+
+
+def _assert_no_text_effect(output: Path) -> None:
+    show = next(output.glob("*.show")).read_text(encoding="utf-8")
+    assert "text-shadow" not in show
+    assert "text-stroke" not in show
+    odp = next(output.glob("*.odp"))
+    with zipfile.ZipFile(odp) as package:
+        content = package.read("content.xml").decode("utf-8")
+    assert "text-shadow" not in content
+    assert "fo:text-shadow" not in content
+    pptx = next(output.glob("*.pptx"))
+    with zipfile.ZipFile(pptx) as package:
+        slides = [name for name in package.namelist() if name.startswith("ppt/slides/slide")]
+        xml = b"\n".join(package.read(name) for name in slides)
+    assert b"outerShdw" not in xml
+    assert b"glow" not in xml
+    assert b"innerShdw" not in xml
 
 
 def _assert_project(path: Path):

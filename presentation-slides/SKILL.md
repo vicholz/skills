@@ -34,10 +34,11 @@ If they give neither an image nor a description, do not ask again. The tool pain
 - Graphics stay on the sides and edges. The centre is one flat colour so the words sit on a single field.
 - A generated background has no words, letters, numbers, or logos.
 - Type is as large as it can be without overflowing, being clipped, or crowding the edges. Safe margins are 6% of the canvas (at least 64×48 px).
-- One title size and one body size are used for every slide. Each is the largest size that still fits the tightest slide.
-- The text block is placed in the calmest part of the background (a low-detail rectangle). Alignment follows that region: left, centre, or right, and top, middle, or bottom.
-- Text colour is the palette colour with the best contrast against that region. That is almost always white or dark grey. At a contrast ratio of 7 or more there is no shadow. Between 4.5 and 7 there is a subtle shadow. Below 4.5 there is an outline. The shadow or outline uses the other neutral from the palette.
-- Words are never broken. Title size shrinks until the longest single word fits the text column. A body line stays on one line when a slightly smaller shared size (down to about 85% of the largest size that fits) would hold the whole phrase. A bullet's marker and the indent after it count toward that width. Longer lines wrap only on spaces.
+- One title size and one body size are used for every slide. Each is the largest size that still fits the tightest slide. The fitter measures with the bundled Montserrat and Caveat Brush files, then shrinks that shared size until every planned line fits.
+- The text box is the whole calm region: edge to edge of the area free of graphics, already inside the safe margin. Do not size a box from a character count or from the width of the words. Title and body each get one box of that full width.
+- Text is centred in that box. Left or right alignment is only used when the calm region itself sits on the left or the right side of the slide. Vertical alignment is still top, middle, or bottom from where that region sits.
+- Text colour is the palette colour with the best contrast against that region. That is almost always white or dark grey. Do not add a shadow, an outline, or a glow. The flat field is the contrast.
+- Words are never broken. Title size shrinks until the longest single word fits. A body line stays on one line when a slightly smaller shared size (down to about 85% of the largest size that fits) would hold the whole phrase. A bullet's marker and the indent after it count toward that width. Lines are fitted to about 96% of the box (a 4% safety margin) so a small difference in font metrics in PowerPoint, Impress, or FreeShow does not add a wrap. Each planned line is its own paragraph, so those apps wrap only where the fitter already broke the line. Longer lines wrap only on spaces.
 - Tracking is 25/1000 em on every glyph (`letter-spacing: 0.025em`). Line spacing is twice the font size (a 14 px font has a 28 px line box). Fitting uses both.
 - Bullets are red. The short rule under the title is blue. Words wrapped in `*asterisks*` are red as well. If one of those colours was already chosen for the text, the next palette colour is used instead.
 
@@ -168,7 +169,7 @@ Inside the output directory:
 
 The `.show` file is UTF-8 JSON in the shape FreeShow exports and imports: a `[id, show]` pair. A bare show object also imports. This matches the format documented at <https://freeshow.app/docs/format-show> and the `Show` type in ChurchApps/FreeShow `src/types/Show.ts`.
 
-- Each slide's words are text items. Lines are `items[].lines[].text[].value` with CSS `font-size`, `line-height` (twice the size), and `letter-spacing: 0.025em`. The item's `style` is the box (`top`, `left`, `width`, `height`).
+- Each slide's words are text items. Lines are `items[].lines[].text[].value` with CSS `font-size`, `line-height` (twice the size), and `letter-spacing: 0.025em`. There is no `text-shadow` and no text stroke. The item's `style` is the box (`top`, `left`, `width`, `height`). That width is the full calm region, and the line's `align` is `text-align:center` unless the region sits to one side.
 - Each layout cue points at that slide and at a `background` media id. `showActions.ts` `activateActions` loads that id from `show.media` and calls `getMedia` on `media.path` (not on the `base64` field).
 - `media.path` is a `data:image/png;base64,…` URL. `media.ts` `isLocalFile` treats `data:` as not a file, and `getMedia` then returns that URL unchanged. `Image.svelte` passes it through `encodeFilePath` into the image `src`. `files.ts` `locateMediaFile` only searches the disk and the media folders, so an absolute path from another computer, or a relative path, does not load, and the separate `base64` field is never read.
 - `media.name` is still the file name (`slide-01.png`). The same PNG is also written under `media/` and stored again in `media.base64`.
@@ -189,7 +190,7 @@ This was checked against the source above. It was not opened inside the FreeShow
 
 ## PowerPoint and Google Slides
 
-The PPTX is a normal 16:9 deck (13.333 in × 7.5 in, or the same ratio when the canvas is not 16:9). Each slide is one picture and editable text boxes. Autofit is off and insets are zero. Character spacing is 25/1000 em. Baselines are twice the font size apart: the line box itself is the font's em, and the rest of that leading is space after the paragraph. An exact line box of twice the font size drops the glyphs to the bottom of the box in LibreOffice and PowerPoint, so the text would sit on the title rule. Body text is the family `Montserrat Light`. A bold title is the family `Montserrat` with the bold bit set, because that file's family name is Montserrat and its style is Bold (`Montserrat Bold` is only the full name, and asking for it by that string substitutes a regular face). The other weights are the families `Montserrat Thin`, `Montserrat SemiBold`, `Montserrat ExtraBold`, and `Montserrat Black`. Emphasis is `Caveat Brush`. Those faces have to be installed for PowerPoint, LibreOffice, or Google Slides to match the PNG. Without them the app substitutes another face and the lines move. The files are in `fonts/`.
+The PPTX is a normal 16:9 deck (13.333 in × 7.5 in, or the same ratio when the canvas is not 16:9). Each slide is one picture and editable text boxes. Each box is the full calm region, not a width taken from the words. Autofit is off, insets are zero, and wrap stays on. Each planned line is its own paragraph, so a wrap happens only where the fitter already broke the line. There is no text shadow or glow. Character spacing is 25/1000 em. Baselines are twice the font size apart: the line box itself is the font's em, and the rest of that leading is space after the paragraph. An exact line box of twice the font size drops the glyphs to the bottom of the box in LibreOffice and PowerPoint, so the text would sit on the title rule. Body text is the family `Montserrat Light`. A bold title is the family `Montserrat` with the bold bit set, because that file's family name is Montserrat and its style is Bold (`Montserrat Bold` is only the full name, and asking for it by that string substitutes a regular face). The other weights are the families `Montserrat Thin`, `Montserrat SemiBold`, `Montserrat ExtraBold`, and `Montserrat Black`. Emphasis is `Caveat Brush`. Those faces have to be installed for PowerPoint, LibreOffice, or Google Slides to match the PNG. Without them the app substitutes another face and the lines move. The files are in `fonts/`.
 
 Google Slides: File, Import slides, Upload, and choose the PPTX. Or upload it to Drive and open it with Google Slides.
 
@@ -205,7 +206,7 @@ Scope `drive.file` is enough for a file the user creates this way.
 
 ## ODP
 
-The `.odp` is a normal OpenDocument zip (uncompressed `mimetype` first, then `content.xml`, styles, and the PNGs). Open it in LibreOffice Impress or OpenOffice. Text is real text, not a flattened picture.
+The `.odp` is a normal OpenDocument zip (uncompressed `mimetype` first, then `content.xml`, styles, and the PNGs). Open it in LibreOffice Impress or OpenOffice. Text is real text, not a flattened picture. Each text frame is the full calm region, with one paragraph per planned line and no text shadow.
 
 ## Font
 
@@ -216,7 +217,8 @@ Montserrat and Caveat Brush (both SIL OFL) are in `fonts/`, with `OFL-Montserrat
 - The output folder contains each format the user asked for, and `layout.json`.
 - `title_px` is the same on every slide, and `body_px` is the same on every slide.
 - On the PNGs, no word is cut off, no word crosses the safe margin, and the words sit on the flat colour.
-- `contrast` in `layout.json` is at least 4.5. `shadow` is `none` unless the ratio is under 7.
+- `contrast` in `layout.json` is at least 4.5. `shadow` is `none` on every slide. No output adds a text shadow, outline, or glow.
+- In `layout.json`, each slide's `box` width equals its `region` width. The words are centred in that box unless `align` is `left` or `right`.
 - The background image has no words. If the user supplied or described a picture, the PNGs use that picture rather than the seasonal fallback.
 - The `.show` file's layout cues reference real slides and real media entries, and each slide's title and points appear in the text items.
 - Tell the user the file paths, and how to import the FreeShow file and the PPTX.

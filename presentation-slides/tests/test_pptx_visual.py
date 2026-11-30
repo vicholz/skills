@@ -20,6 +20,47 @@ from slides_tool.spec import load_deck
 pytest.importorskip("pptx")
 
 
+def test_long_title_does_not_gain_a_wrap_in_libreoffice(tmp_path):
+    soffice = shutil.which("soffice")
+    pdftoppm = shutil.which("pdftoppm")
+    if not soffice or not pdftoppm:
+        pytest.skip("soffice and pdftoppm are required to compare the PPTX with the PNG")
+
+    background = tmp_path / "flat.png"
+    Image.new("RGB", (1920, 1080), (255, 255, 255)).save(background)
+    title = "Announcements for everyone gathered here this Christmas Eve"
+    deck = tmp_path / "deck.json"
+    deck.write_text(
+        """
+        {
+          "title": "Long title",
+          "date": "2026-12-25",
+          "width": 1920,
+          "height": 1080,
+          "slides": [
+            {
+              "title": "%s",
+              "points": ["One short line"],
+              "background": "%s"
+            }
+          ]
+        }
+        """
+        % (title, background.as_posix()),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    build(load_deck(deck), out, {"png", "pptx"})
+    png = Image.open(next((out / "slides").glob("*.png"))).convert("RGB")
+    rendered = _render_pptx(next(out.glob("*.pptx")), tmp_path / "lo-title", soffice, pdftoppm)
+    if rendered.size != png.size:
+        rendered = rendered.resize(png.size, Image.Resampling.LANCZOS)
+    png_bands = _ink_bands(png, (255, 255, 255))
+    pptx_bands = _ink_bands(rendered, (255, 255, 255))
+    assert len(png_bands) >= 2
+    assert len(pptx_bands) == len(png_bands)
+
+
 def test_pptx_render_lines_up_with_the_png(tmp_path):
     soffice = shutil.which("soffice")
     pdftoppm = shutil.which("pdftoppm")
@@ -75,6 +116,33 @@ def _render_pptx(pptx: Path, dest: Path, soffice: str, pdftoppm: str) -> Image.I
     pdf = next(dest.glob("*.pdf"))
     subprocess.check_call([pdftoppm, "-png", "-r", "144", str(pdf), str(dest / "slide")], stdout=subprocess.DEVNULL)
     return Image.open(dest / "slide-1.png").convert("RGB")
+
+
+def _ink_bands(image: Image.Image, background: tuple[int, int, int]) -> list[tuple[int, int]]:
+    pixels = image.load()
+    width, height = image.size
+    hits = []
+    for y in range(height):
+        dark = 0
+        for x in range(0, width, 2):
+            red, green, blue = pixels[x, y]
+            if abs(red - background[0]) + abs(green - background[1]) + abs(blue - background[2]) > 80:
+                dark += 1
+        if dark > 8:
+            hits.append(y)
+    groups: list[tuple[int, int]] = []
+    start = previous = None
+    for y in hits:
+        if start is None:
+            start = previous = y
+        elif y <= previous + 3:
+            previous = y
+        else:
+            groups.append((start, previous))
+            start = previous = y
+    if start is not None:
+        groups.append((start, previous))
+    return groups
 
 
 def _centroid(image: Image.Image, background: tuple[int, int, int]) -> tuple[float, float]:

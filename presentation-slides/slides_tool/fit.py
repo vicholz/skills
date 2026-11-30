@@ -6,15 +6,20 @@ from PIL import ImageFont
 
 from .fonts import TRACKING_EM, body_weight, line_box, load_font, title_weight, tracked_width
 from .model import DeckSpec, InkLine, Rect, SlidePlan, SlideSpec, TextStyle
-from .region import choose_text_style, safe_margins, sample_colors
+from .region import choose_text_style, sample_colors
 
-_WRAP_RATIO = 0.92
+# Leave about 4% of the box unused. PowerPoint, Impress, and FreeShow measure
+# the same face a little differently, and that slack stops them adding a wrap
+# the fitter did not plan. The box itself stays the full calm region.
+_WRAP_RATIO = 0.96
 
 
 def layout_deck(spec: DeckSpec, backgrounds, regions: list[Rect]) -> list[SlidePlan]:
-    margin_x, margin_y = safe_margins(spec.width, spec.height)
     styles = [choose_text_style(sample_colors(backgrounds[index], regions[index]), spec.palette) for index in range(len(spec.slides))]
-    boxes = [_fit_box(regions[index], styles[index], margin_x, margin_y, spec.width, spec.height) for index in range(len(spec.slides))]
+    # The calm region is already inside the safe margin. The text box is that
+    # whole field, edge to edge up to the graphics, not a width taken from
+    # the character count.
+    boxes = list(regions)
     aligns = [_alignment(regions[index], spec.width, spec.height) for index in range(len(spec.slides))]
     title_px = _title_size(spec, boxes)
     body_px = _body_size(spec, boxes, title_px)
@@ -33,15 +38,6 @@ def layout_deck(spec: DeckSpec, backgrounds, regions: list[Rect]) -> list[SlideP
             )
         )
     return plans
-
-
-def _fit_box(region: Rect, style: TextStyle, margin_x: int, margin_y: int, width: int, height: int) -> Rect:
-    pad = 12 if style.shadow == "outline" else 8 if style.shadow == "subtle" else 4
-    x = max(region.x + pad, margin_x)
-    y = max(region.y + pad, margin_y)
-    right = min(region.right - pad, width - margin_x)
-    bottom = min(region.bottom - pad, height - margin_y)
-    return Rect(x, y, max(40, right - x), max(40, bottom - y))
 
 
 def _alignment(region: Rect, width: int, height: int) -> tuple[str, str]:
@@ -180,18 +176,10 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
     else:
         y = box.y + (box.h - total) // 2
 
-    body_advances = [tracked_width(font, text) for text, role, _size, font, _runs in rows if role == "body"]
-    # A centred calm region still gets a centred title. Bullets share one left edge
-    # inside a column that is itself centred, so the markers line up.
-    body_column_x = None
-    if horizontal == "center" and body_advances:
-        body_column_x = int(box.x + (box.w - max(body_advances)) / 2)
     lines: list[InkLine] = []
     for line_index, ((text, role, size, font, runs), height) in enumerate(zip(rows, heights)):
         advance = tracked_width(font, text)
-        if role == "body" and body_column_x is not None:
-            x = body_column_x
-        elif horizontal == "left":
+        if horizontal == "left":
             x = box.x
         elif horizontal == "right":
             x = int(box.right - advance)
@@ -419,8 +407,9 @@ def _largest(floor: int, cap: int, ok) -> int:
 def text_blocks(plan: SlidePlan) -> list[tuple[str, Rect, str]]:
     """One box per role: (role, rect, horizontal align).
 
-    Lines that share a left edge become a left-aligned column of that width.
-    Lines that do not (a centred title) keep the full fit box and its align.
+    The box is the full calm region. Each planned line is its own paragraph,
+    centred unless the region itself sits to the left or the right. The width
+    is never taken from the character count.
     """
     blocks: list[tuple[str, Rect, str]] = []
     for role in ("title", "body"):
@@ -429,11 +418,7 @@ def text_blocks(plan: SlidePlan) -> list[tuple[str, Rect, str]]:
             continue
         top = min(line.y for line in grouped)
         height = max(line.bottom for line in grouped) - top
-        if all(line.x == grouped[0].x for line in grouped):
-            width = max(line.width for line in grouped) + 8
-            blocks.append((role, Rect(grouped[0].x, top, width, height), "left"))
-        else:
-            blocks.append((role, Rect(plan.box.x, top, plan.box.w, height), plan.align))
+        blocks.append((role, Rect(plan.box.x, top, plan.box.w, height), plan.align))
     return blocks
 
 

@@ -20,7 +20,6 @@ from .fit import text_blocks
 from .fonts import TRACKING_EM, load_font, office_face, office_top_shift
 from .model import DeckSpec, SlidePlan, SlideSpec
 
-_A_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 _SLIDE_WIDTH_IN = 13.333333
 
 
@@ -90,7 +89,6 @@ def _add_text(page, spec: DeckSpec, plan: SlidePlan, slide_height_in: float) -> 
                 run.font.size = Pt(font_pt)
                 run.font.color.rgb = RGBColor(*_kind_color(plan, kind))
                 _set_tracking(run, font_pt)
-                _apply_shadow(run, plan)
     if plan.rule is not None:
         rule = plan.rule
         shape = page.shapes.add_shape(
@@ -146,24 +144,6 @@ def _kind_color(plan: SlidePlan, kind: str):
     if kind == "emphasis":
         return plan.style.emphasis
     return plan.style.color
-
-
-def _apply_shadow(run, plan: SlidePlan) -> None:
-    if plan.style.shadow == "none":
-        return
-    shade = "{:02X}{:02X}{:02X}".format(*plan.style.support)
-    alpha = "55000" if plan.style.shadow == "outline" else "35000"
-    effect = etree.SubElement(run._r.get_or_add_rPr(), qn("a:effectLst"))
-    shadow = etree.SubElement(
-        effect,
-        f"{{{_A_NS}}}outerShdw",
-        blurRad="50800" if plan.style.shadow == "subtle" else "25400",
-        dist="25400",
-        dir="2700000",
-        algn="tl",
-    )
-    color = etree.SubElement(shadow, f"{{{_A_NS}}}srgbClr", val=shade)
-    etree.SubElement(color, f"{{{_A_NS}}}alpha", val=alpha)
 
 
 def _emu(pixels: float, canvas: int, inches: float) -> int:

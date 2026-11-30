@@ -34,7 +34,7 @@ Restart the agent if it does not list the new skill. Claude Code can reload skil
 
 ### presentation-slides
 
-Builds a deck as a [FreeShow](https://freeshow.app) `.show` file, one PNG per slide, a PowerPoint `.pptx` (import that into Google Slides), and an ODP. Type is sized once for the whole deck, coloured from the default palette by contrast, and placed on the calm part of the background. With no image, it draws a word-free seasonal background in those same colours.
+Builds a deck as a [FreeShow](https://freeshow.app) `.show` file, one PNG per slide, a PowerPoint `.pptx` (import that into Google Slides), and an ODP. Type is sized once for the whole deck and coloured from the default palette by contrast, with no text shadow or outline. Each text box spans the calm region up to the graphics, and the words are centred in it unless that region sits to one side. With no image, it draws a word-free seasonal background in those same colours.
 
 ```bash
 presentation-slides/scripts/render.sh presentation-slides/examples/deck.json -o dist

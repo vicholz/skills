@@ -71,10 +71,10 @@ def to_hex(color: tuple[int, int, int]) -> str:
 
 
 def accents_for(palette: Palette, text_color: tuple[int, int, int]) -> tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]]:
-    """Bullet, title rule, emphasis, and the shadow/outline colour.
+    """Bullet, title rule, emphasis, and the opposite neutral.
 
-    None of the first three is the text colour. The support colour is the
-    neutral (white or dark grey) that contrasts with the text.
+    None of the first three is the text colour. Text is drawn flat, with no
+    shadow or outline. The fourth colour is the other neutral.
     """
     by_color = {color: name for name, color in palette.as_dict().items()}
     text_name = by_color.get(text_color, "")

@@ -9,7 +9,7 @@ from PIL import Image
 from .model import Rect, TextStyle
 from .palette import DEFAULT_PALETTE, Palette, accents_for, text_rank
 
-# WCAG contrast. Strong text needs no help; marginal text gets a shadow; weaker text gets an outline.
+# WCAG contrast. Text sits on the flat field with no shadow or outline.
 STRONG_CONTRAST = 7.0
 MIN_CONTRAST = 4.5
 
@@ -103,17 +103,11 @@ def choose_text_style(samples: list[tuple[int, int, int]], palette: Palette | No
     for name, color in book.as_dict().items():
         ranked.append((_worst_contrast(color, samples), -text_rank(name), name, color))
     ratio, _tie, _name, color = max(ranked)
-    if ratio >= STRONG_CONTRAST:
-        shadow = "none"
-    elif ratio >= MIN_CONTRAST:
-        shadow = "subtle"
-    else:
-        shadow = "outline"
     bullet, rule, emphasis, support = accents_for(book, color)
     return TextStyle(
         color=color,
         contrast=ratio,
-        shadow=shadow,
+        shadow="none",
         region_color=mean,
         bullet=bullet,
         rule=rule,
