@@ -174,7 +174,10 @@ The `.show` file is UTF-8 JSON in the shape FreeShow exports and imports: a `[id
 - `media.path` is a `data:image/png;base64,…` URL. `media.ts` `isLocalFile` treats `data:` as not a file, and `getMedia` then returns that URL unchanged. `Image.svelte` passes it through `encodeFilePath` into the image `src`. `files.ts` `locateMediaFile` only searches the disk and the media folders, so an absolute path from another computer, or a relative path, does not load, and the separate `base64` field is never read.
 - `media.name` is still the file name (`slide-01.png`). The same PNG is also written under `media/` and stored again in `media.base64`.
 - The `.project` file is a zip in the shape `exportProject` (`src/frontend/components/export/project.ts`) writes and `extractZipDataAndMedia` (`src/electron/data/import.ts`) reads: `data.json` plus each PNG. Show paths inside it are the file names listed in `files`. On import, missing paths are extracted and rewritten to real paths.
-- `settings.customFonts` names the families FreeShow should register (`Montserrat` for every weight, `Caveat Brush` for the accent). Each `path` is relative to the show (`fonts/Montserrat-Light.ttf`, and the other files). Those files, plus the OFL licences, are copied into `fonts/` next to the show. `loadLocalFont` in `src/frontend/components/helpers/fonts.ts` only fetches a real file path, and it turns a relative path into `file:///` from the filesystem root, so the copy beside the show is not enough on its own. Importing the `.project` rewrites those paths to the extracted files. `relink` does the same on this computer. Install Montserrat and Caveat Brush either way: the slide CSS already asks for those family names, and PowerPoint, LibreOffice, and Google Slides need the installed faces too.
+- Slide text sets the face in the text chunk `style` string, the same way FreeShow's own shows do (`font-family:Montserrat` in `src/frontend/utils/createData.ts`). There is no separate `fontFamily` field. Body text is `font-family:Montserrat;font-weight:300`. A bold title is `font-family:Montserrat;font-weight:700`. Emphasis is `font-family:'Caveat Brush';font-weight:400`. `TextboxLines.svelte` puts that string on the span.
+- FreeShow lists installed fonts with `window.queryLocalFonts()` (`getFontsList` in `src/frontend/components/helpers/fonts.ts`). A face that is not installed is not in that list, and the CSS falls back to another face.
+- `settings.customFonts` is loaded when the show opens (`Slides.svelte` and `SlideContent.svelte` call `loadCustomFonts`). `loadLocalFont` fetches `filePathToURL(path)`. A relative path such as `fonts/Montserrat-Light.ttf` becomes `file:///fonts/Montserrat-Light.ttf`, which is not the folder beside the show, so it does not load. The tool writes the absolute path of the copy it just placed in `fonts/` next to the show, and `name` is `Montserrat` or `Caveat Brush` (the FontFace family). Import the `.show` or the `.project` on that same computer and the file loads. Moving the folder breaks those paths.
+- A folder of fonts next to the show is not scanned. The `.project` zip lists the same absolute paths in `files`. `extractZipDataAndMedia` (`src/electron/data/import.ts`) rewrites a path that does not exist and extracts the file, which is how a project import on another computer can still load the faces. If that rewrite does not happen, install the fonts.
 
 Import the `.show` directly. The background is in `path`, so it does not depend on where the file is copied. To import the bundled project instead, choose FreeShow Project and pick the `.project` zip.
 
@@ -210,7 +213,13 @@ The `.odp` is a normal OpenDocument zip (uncompressed `mimetype` first, then `co
 
 ## Font
 
-Montserrat and Caveat Brush (both SIL OFL) are in `fonts/`, with `OFL-Montserrat.txt` and `OFL-CaveatBrush.txt`. The PNG renderer uses those files on macOS, Windows, and Linux. PowerPoint and LibreOffice use the installed faces with the same names.
+Montserrat and Caveat Brush (both SIL OFL) are in `fonts/`, with `OFL-Montserrat.txt` and `OFL-CaveatBrush.txt`. The PNG renderer uses those files directly. FreeShow, PowerPoint, LibreOffice, and Google Slides use the installed faces. Install them for the current user (no administrator account), then quit and reopen FreeShow before importing again:
+
+```bash
+./scripts/install-fonts.sh
+```
+
+Windows: `scripts\install-fonts.cmd` or `.\scripts\install-fonts.ps1`. macOS copies into `~/Library/Fonts`. Linux copies into `~/.local/share/fonts` and refreshes the font cache. Windows copies into `%LOCALAPPDATA%\Microsoft\Windows\Fonts` and registers them for the current user. If the faces are missing, those apps substitute another face and the lines can move. The `.show` still names `Montserrat` and `Caveat Brush`, so after the install a re-import (or reopening the show) picks them up.
 
 ## Checklist
 

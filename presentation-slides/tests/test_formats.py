@@ -87,7 +87,21 @@ def _assert_freeshow(path: Path, spec):
         assert str(media["path"]).startswith("data:image/png;base64,")
         assert str(media["base64"]).startswith("data:image/png;base64,")
         assert media["name"].endswith(".png")
-        assert "letter-spacing:0.025em" in path.read_text(encoding="utf-8")
+        show_text = path.read_text(encoding="utf-8")
+        assert "letter-spacing:0.025em" in show_text
+        assert "font-family:Montserrat" in show_text
+        assert "font-weight:300" in show_text
+        assert "font-weight:700" in show_text
+        assert "font-family:'Caveat Brush'" in show_text
+        fonts = show["settings"]["customFonts"]
+        assert fonts
+        for font in fonts:
+            assert font["name"] in {"Montserrat", "Caveat Brush"}
+            assert font["type"] == "local"
+            linked = Path(font["path"])
+            assert linked.is_absolute()
+            assert linked.is_file()
+            assert linked.suffix == ".ttf"
         blob = media["base64"].split(",", 1)[1]
         with Image.open(io.BytesIO(base64.b64decode(blob))) as image:
             assert image.size == (spec.width, spec.height)
@@ -198,9 +212,10 @@ def _assert_project(path: Path):
         fonts = show["settings"]["customFonts"]
         assert fonts
         for font in fonts:
-            assert not Path(font["path"]).is_absolute()
-            assert font["path"].startswith("fonts/")
+            assert Path(font["path"]).is_absolute()
+            assert Path(font["path"]).name in names
             assert font["name"] in {"Montserrat", "Caveat Brush"}
+            assert font["path"] in files
 
 
 def test_relink_writes_absolute_paths(tmp_path):
@@ -211,14 +226,20 @@ def test_relink_writes_absolute_paths(tmp_path):
     root = tmp_path / "linked"
     _before_id, before = load_show(show)
     for font in before["settings"]["customFonts"]:
-        assert not Path(font["path"]).is_absolute()
-        assert (show.parent / font["path"]).is_file()
+        assert Path(font["path"]).is_absolute()
+        assert Path(font["path"]).is_file()
+    # A show whose font paths were left relative (an older export) is rewritten
+    # to the copies beside the show.
+    for font in before["settings"]["customFonts"]:
+        font["path"] = f"fonts/{Path(font['path']).name}"
+    show.write_text(json.dumps(["id", before], indent=2), encoding="utf-8")
     relink_show(show, root)
     _show_id, data = load_show(show)
     for font in data["settings"]["customFonts"]:
         linked = Path(font["path"])
         assert linked.is_absolute()
         assert linked.is_file()
+        assert linked.parent == (show.parent / "fonts").resolve()
         assert "Source Sans" not in linked.name
     for entry in data["media"].values():
         linked = Path(entry["path"])

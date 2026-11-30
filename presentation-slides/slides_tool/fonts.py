@@ -134,6 +134,27 @@ def family_name(weight: str = "regular") -> str:
     return "Montserrat"
 
 
+def freeshow_face(weight: str, kind: str = "text") -> tuple[str, str]:
+    """Family and font-weight for a FreeShow text style.
+
+    ``loadLocalFont`` registers ``FontFace(name, file, {weight})`` using the
+    file's OS/2 weight (``fonts.ts``). Slide text is a CSS style string
+    (``TextboxLines.svelte``), the same shape as ``font-family:Arial`` in
+    ``createData.ts``. Every Montserrat file is registered as the family
+    ``Montserrat``; ``font-weight`` selects Light (300) or Bold (700).
+    """
+    if kind == "emphasis" or weight == "brush":
+        return "Caveat Brush", "400"
+    return "Montserrat", css_weight(weight)
+
+
+def freeshow_family_css(family: str) -> str:
+    """Quote a family only when it contains a space, matching FreeShow's own shows."""
+    if " " in family or "'" in family:
+        return f"'{family}'"
+    return family
+
+
 def title_weight(style: str | None) -> str:
     name = (style or "bold").strip().lower().replace("-", "").replace(" ", "")
     aliases = {"semibold": "semibold", "extrabold": "extrabold", "extrablack": "black"}

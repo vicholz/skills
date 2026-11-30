@@ -23,7 +23,7 @@ import zipfile
 from pathlib import Path
 
 from .fit import text_blocks
-from .fonts import css_weight, family_name, font_file, letter_spacing_css, line_height_px
+from .fonts import font_file, freeshow_face, freeshow_family_css, letter_spacing_css, line_height_px
 from .model import DeckSpec, SlidePlan, SlideSpec
 from .palette import to_hex
 
@@ -90,22 +90,19 @@ _FONT_WEIGHTS = ("thin", "light", "regular", "semibold", "bold", "extrabold", "b
 
 
 def _bundle_fonts(output: Path) -> list[dict]:
-    """Copy faces next to the show and record portable paths.
+    """Copy faces next to the show and point customFonts at those absolute paths.
 
-    FreeShow's ``loadLocalFont`` (``src/frontend/components/helpers/fonts.ts``)
-    fetches ``customFonts[].path`` and registers a FontFace under ``name``.
-    A path from the machine that built the show does not exist anywhere else,
-    and a relative path is turned into ``file:///`` from the filesystem root,
-    so it does not load either. The CSS still names the families (``Montserrat``
-    with a weight, or ``Caveat Brush``), which works when those faces are
-    installed. The ``.project`` zip lists these same relative paths in
-    ``files``, and ``extractZipDataAndMedia`` rewrites them to extracted
-    absolute paths on import. ``relink`` does the same on this computer.
+    ``loadLocalFont`` (``fonts.ts``) does ``fetch(filePathToURL(path))``.
+    ``filePathToURL`` turns ``fonts/Montserrat-Light.ttf`` into
+    ``file:///fonts/Montserrat-Light.ttf``, which is not the folder beside the
+    show, so a relative path never loads. The path has to be absolute.
+    ``name`` is the FontFace family and must match ``font-family`` in the text.
     """
     font_dir = output / "fonts"
     font_dir.mkdir(parents=True, exist_ok=True)
     bundled: list[dict] = []
     seen: set[str] = set()
+    source = font_file("regular")
     for weight in _FONT_WEIGHTS:
         source = font_file(weight)
         if source.name in seen:
@@ -114,7 +111,8 @@ def _bundle_fonts(output: Path) -> list[dict]:
         target = font_dir / source.name
         if not target.is_file() or target.stat().st_size != source.stat().st_size:
             shutil.copy2(source, target)
-        bundled.append({"type": "local", "name": family_name(weight), "path": f"fonts/{source.name}"})
+        family, _weight = freeshow_face(weight)
+        bundled.append({"type": "local", "name": family, "path": str(target.resolve())})
     for licence in source.parent.glob("OFL-*.txt"):
         dest = font_dir / licence.name
         if not dest.is_file():
@@ -175,11 +173,19 @@ def relink_show(show_file: Path, media_root: Path) -> Path:
             entry["path"] = str(target.resolve())
     for font in (show.get("settings") or {}).get("customFonts") or []:
         path = font.get("path") or ""
-        if not path or Path(path).is_absolute():
+        if not path:
             continue
-        candidate = (show_file.parent / path).resolve()
+        candidate = Path(path)
+        # A relative path is beside the show. Do not resolve it from the
+        # process working directory.
+        if not candidate.is_absolute():
+            candidate = (show_file.parent / path).resolve()
         if candidate.is_file():
             font["path"] = str(candidate)
+            continue
+        beside = (show_file.parent / "fonts" / Path(path).name).resolve()
+        if beside.is_file():
+            font["path"] = str(beside)
     text = json.dumps([show_id, show] if show_id else show, indent=2, ensure_ascii=False)
     show_file.write_text(text, encoding="utf-8")
     return show_file
@@ -318,15 +324,12 @@ def _line_runs(line, plan: SlidePlan) -> list[dict]:
 
 def _text_css(size: int, weight: str, plan: SlidePlan, kind: str) -> str:
     color = {"bullet": plan.style.bullet, "emphasis": plan.style.emphasis}.get(kind, plan.style.color)
-    family = "Caveat Brush" if kind == "emphasis" else family_name(weight)
-    # Emphasis is Caveat Brush at its own weight. The line's weight would
-    # ask for Montserrat Light (300) and the brush face would not match.
-    weight_css = "400" if kind == "emphasis" else css_weight(weight)
+    family, weight_css = freeshow_face(weight, kind)
     parts = [
         f"font-size:{size}px",
         f"line-height:{line_height_px(size)}px",
         f"letter-spacing:{letter_spacing_css()}",
-        f"font-family:'{family}'",
+        f"font-family:{freeshow_family_css(family)}",
         f"font-weight:{weight_css}",
         f"color:{to_hex(color)}",
     ]
