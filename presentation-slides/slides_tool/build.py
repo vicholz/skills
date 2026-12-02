@@ -82,6 +82,10 @@ def build(spec: DeckSpec, output: str | Path, formats: set[str] | None = None, m
     for index, image in enumerate(backgrounds):
         path = media_dir / f"slide-{index + 1:02d}.png"
         image.save(path, "PNG", optimize=True)
+        # Same file beside the .show, not only inside media/ or the .project zip.
+        sibling = out / path.name
+        if sibling.resolve() != path.resolve():
+            sibling.write_bytes(path.read_bytes())
         media_files.append(path)
     files: dict[str, Path] = {}
     if "png" in chosen:

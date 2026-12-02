@@ -15,16 +15,18 @@ import pytest
 from PIL import Image, ImageChops, ImageStat
 
 from slides_tool.build import build
+from slides_tool.platform import find_soffice
 from slides_tool.spec import load_deck
 
 pytest.importorskip("pptx")
 
 
 def test_long_title_does_not_gain_a_wrap_in_libreoffice(tmp_path):
-    soffice = shutil.which("soffice")
+    soffice_path = find_soffice()
     pdftoppm = shutil.which("pdftoppm")
-    if not soffice or not pdftoppm:
+    if soffice_path is None or not pdftoppm:
         pytest.skip("soffice and pdftoppm are required to compare the PPTX with the PNG")
+    soffice = str(soffice_path)
 
     background = tmp_path / "flat.png"
     Image.new("RGB", (1920, 1080), (255, 255, 255)).save(background)
@@ -62,10 +64,11 @@ def test_long_title_does_not_gain_a_wrap_in_libreoffice(tmp_path):
 
 
 def test_pptx_render_lines_up_with_the_png(tmp_path):
-    soffice = shutil.which("soffice")
+    soffice_path = find_soffice()
     pdftoppm = shutil.which("pdftoppm")
-    if not soffice or not pdftoppm:
+    if soffice_path is None or not pdftoppm:
         pytest.skip("soffice and pdftoppm are required to compare the PPTX with the PNG")
+    soffice = str(soffice_path)
 
     width, height = 1920, 1080
     background = tmp_path / "flat.png"

@@ -1,5 +1,6 @@
-# Create a local venv if needed, then build a deck.
+# Create a local venv if needed, then build a deck. UTF-8 in and out.
 $ErrorActionPreference = "Stop"
+$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()
 $Root = Split-Path -Parent $PSScriptRoot
 $Python = Join-Path $Root ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
