@@ -3,6 +3,8 @@
 # FreeShow, PowerPoint, and LibreOffice only see these faces after they are installed.
 # Quit and reopen FreeShow, then import the show again.
 set -euo pipefail
+# Homebrew bins on macOS; fc-cache on Linux is often there too.
+export PATH="/opt/homebrew/bin:/usr/local/bin:${PATH:-/usr/bin:/bin}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FONTDIR="$ROOT/fonts"
 DRY=0
@@ -29,6 +31,7 @@ copy_fonts() {
 
 case "$(uname -s)" in
   Darwin)
+    # ~/Library/Fonts is the current user. /Library/Fonts is the system folder.
     copy_fonts "$HOME/Library/Fonts"
     ;;
   Linux)

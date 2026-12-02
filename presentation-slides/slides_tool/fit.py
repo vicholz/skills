@@ -21,8 +21,7 @@ def layout_deck(spec: DeckSpec, backgrounds, regions: list[Rect]) -> list[SlideP
     # the character count.
     boxes = list(regions)
     aligns = [_alignment(regions[index], spec.width, spec.height) for index in range(len(spec.slides))]
-    title_px = _title_size(spec, boxes)
-    body_px = _body_size(spec, boxes, title_px)
+    title_px, body_px = _fit_sizes(spec, boxes)
     plans: list[SlidePlan] = []
     for index, slide in enumerate(spec.slides):
         plans.append(
@@ -58,43 +57,124 @@ def _alignment(region: Rect, width: int, height: int) -> tuple[str, str]:
     return align, valign
 
 
-def _title_size(spec: DeckSpec, boxes: list[Rect]) -> int:
-    if not any(slide.has_title for slide in spec.slides):
+def _title_gap(title_px: int) -> int:
+    """Room for the title rule. Line boxes are already twice the font size."""
+    if title_px <= 0:
         return 0
-    cap = min(180, max(48, int(spec.height * 0.12)))
-    floor = 22
+    return max(16, title_px // 6)
+
+
+def _fit_sizes(spec: DeckSpec, boxes: list[Rect]) -> tuple[int, int]:
+    """Largest shared body size, then the largest title that stays clearly bigger.
+
+    Nothing is capped as a fraction of the slide. The calm box is the limit.
+    A title stays at least 30% larger than the body, and at least 8 px larger.
+    """
+    has_title = any(slide.has_title for slide in spec.slides)
+    has_body = any(slide.has_body for slide in spec.slides)
+    if not boxes:
+        return 0, 0
+    height_cap = max(8, min(box.h // 2 for box in boxes))
+    if not has_body:
+        return _search_title(spec, boxes, height_cap, body_px=0), 0
+    body_px = _search_body(spec, boxes, height_cap, has_title)
+    if not has_title:
+        return 0, body_px
+    title_px = _search_title(spec, boxes, height_cap, body_px)
+    return title_px, body_px
+
+
+def _search_body(spec: DeckSpec, boxes: list[Rect], height_cap: int, has_title: bool) -> int:
+    floor = 12
 
     def ok(size: int) -> bool:
-        for slide, box in zip(spec.slides, boxes):
-            if not slide.has_title:
-                continue
-            font = load_font(title_weight(slide.title_style), size)
-            lines = _wrap(_plain(slide.title), font, box.w * _WRAP_RATIO)
-            if lines is None or len(lines) > 4:
-                return False
-            used = _stack_height(font, size, len(lines))
-            limit = box.h if not slide.has_body else box.h * 0.42
-            if used > limit:
-                return False
-        return True
+        if has_title:
+            minimum = max(size + 8, math_ceil(size * 1.3))
+            return _search_title(spec, boxes, height_cap, size, floor_title=minimum) >= minimum
+        return _stack_fits(spec, boxes, 0, size)
 
-    size = _largest(floor, cap, ok)
+    biggest = _largest(floor, height_cap, ok)
+    if not ok(biggest):
+        for smaller in range(floor - 1, 7, -1):
+            if ok(smaller):
+                biggest = smaller
+                break
+        else:
+            return biggest
+    modest = max(floor, int(biggest * 0.85))
+    best = biggest
+    best_wraps = _body_wraps(spec, boxes, biggest)
+    for size in range(biggest - 1, modest - 1, -1):
+        if not ok(size):
+            continue
+        wraps = _body_wraps(spec, boxes, size)
+        if wraps < best_wraps:
+            best = size
+            best_wraps = wraps
+            if wraps == 0:
+                break
+    if best_wraps and best - 1 >= max(8, modest - 1) and ok(best - 1):
+        wraps = _body_wraps(spec, boxes, best - 1)
+        if wraps < best_wraps:
+            best = best - 1
+    return best
+
+
+def _search_title(spec: DeckSpec, boxes: list[Rect], height_cap: int, body_px: int, floor_title: int | None = None) -> int:
+    if not any(slide.has_title for slide in spec.slides):
+        return 0
+    floor = floor_title if floor_title is not None else 12
+    if body_px:
+        floor = max(floor, body_px + 8, math_ceil(body_px * 1.3))
+
+    def ok(size: int) -> bool:
+        return _stack_fits(spec, boxes, size, body_px)
+
+    size = _largest(floor, max(floor, height_cap), ok)
     if ok(size):
         return size
-    # A long single word must still fit. Keep shrinking past the usual floor
-    # instead of breaking the word.
     for smaller in range(floor - 1, 7, -1):
         if ok(smaller):
             return smaller
-    return size
+    return size if floor <= 8 else 0
+
+
+def _stack_fits(spec: DeckSpec, boxes: list[Rect], title_px: int, body_px: int) -> bool:
+    for slide, box in zip(spec.slides, boxes):
+        used = 0
+        if slide.has_title and title_px:
+            font = load_font(title_weight(slide.title_style), title_px)
+            lines = _wrap(_plain(slide.title), font, box.w * _WRAP_RATIO)
+            if lines is None or len(lines) > 4:
+                return False
+            used += _stack_height(font, title_px, len(lines))
+        elif slide.has_title and not title_px:
+            return False
+        if slide.has_body and body_px:
+            font = load_font(body_weight(), body_px)
+            count = 0
+            for text, bullet in slide.body_lines():
+                wrapped = _wrap_item(text, font, box.w * _WRAP_RATIO, bullet)
+                if wrapped is None:
+                    return False
+                count += len(wrapped)
+            used += _stack_height(font, body_px, count)
+        elif slide.has_body and not body_px:
+            return False
+        if slide.has_title and slide.has_body and title_px and body_px:
+            used += _title_gap(title_px)
+        if used > box.h:
+            return False
+    return True
 
 
 def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
+    """Largest body size that fits under a fixed title. Used by tests and the search."""
     if not any(slide.has_body for slide in spec.slides):
         return 0
-    cap = min(84, max(28, int(spec.height * 0.055)))
-    cap = min(cap, title_px - 4) if title_px else cap
-    floor = 16
+    height_cap = max(8, min(box.h // 2 for box in boxes)) if boxes else 8
+    cap = min(height_cap, title_px - 8) if title_px else height_cap
+    floor = 12
     cap = max(cap, floor)
 
     def ok(size: int) -> bool:
@@ -109,7 +189,7 @@ def _body_size(spec: DeckSpec, boxes: list[Rect], title_px: int) -> int:
                 if title_lines is None:
                     return False
                 used += _stack_height(title_font, title_px, len(title_lines))
-                used += int(title_px * 0.42)
+                used += _title_gap(title_px)
             body_count = 0
             for text, bullet in slide.body_lines():
                 wrapped = _wrap_item(text, body_font, box.w * _WRAP_RATIO, bullet)
@@ -165,7 +245,7 @@ def _place(index: int, slide: SlideSpec, region: Rect, box: Rect, align: tuple[s
             for line, runs in _wrap_item(text, font, box.w * _WRAP_RATIO, bullet):
                 rows.append((line, "body", body_px, font, runs))
 
-    gap = int(title_px * 0.42) if any(role == "title" for _, role, _, _, _ in rows) and any(role == "body" for _, role, _, _, _ in rows) else 0
+    gap = _title_gap(title_px) if any(role == "title" for _, role, _, _, _ in rows) and any(role == "body" for _, role, _, _, _ in rows) else 0
     heights = [line_box(size) for _text, _role, size, _font, _runs in rows]
     spacers = _spacers(rows, title_px, body_px, gap)
     total = sum(heights) + sum(spacers)

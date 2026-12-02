@@ -44,8 +44,8 @@ def test_text_fits_the_safe_area_and_sizes_match_across_slides():
     assert len({plan.title_px for plan in plans}) == 1
     assert len({plan.body_px for plan in plans}) == 1
     assert plans[0].title_px > plans[0].body_px > 0
-    # The long slide is what constrains the body; the short slide uses that same size.
-    assert plans[1].body_px < int(spec.height * 0.055)
+    # The long slide is what constrains the shared body size.
+    assert plans[1].body_px < int(spec.height * 0.08)
 
     for plan in plans:
         layer = render_text_layer(plan, (spec.width, spec.height))
